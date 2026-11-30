@@ -1,0 +1,59 @@
+FM2 ONLINE — PRIMER PROTOTIPO FIREBASE (v0.1)
+=========================================
+
+QUÉ HACE
+- Crear cuenta por correo/contraseña con Firebase Authentication.
+- Iniciar/cerrar sesión, restablecer contraseña y solicitar verificación de correo.
+- Guardar y descargar una Memory Card de PS1 de exactamente 128 KiB.
+- Dos espacios privados: Principal y Respaldo.
+- Guardado como Base64 opcionalmente comprimido (gzip) en Firestore,
+  ruta players/{uid}/saves/{main|backup}; hash SHA-256 para comprobar descarga.
+- Todo desde un sitio web estático sin servidor de pago.
+
+QUÉ NO HACE TODAVÍA
+- No ejecuta el juego, no incluye ROM/BIN/CUE ni un emulador.
+- No enlaza automáticamente las Memory Cards al emulador.
+- No tiene multijugador: requiere sincronización de entradas entre emuladores.
+- No protege contra modificación intencionada del propio save por el jugador.
+- No se ha probado mediante conexión en vivo a tu proyecto: se debe probar.
+
+PRUEBA LOCAL EN WINDOWS
+1. Extrae todos los archivos del ZIP a una carpeta.
+2. Abre PowerShell en esa carpeta y ejecuta:
+   python -m http.server 8000
+3. Abre http://localhost:8000 en Chrome.
+4. Si Firebase indica auth/unauthorized-domain, ve a Firebase Console ->
+   Authentication -> Configuración -> Dominios autorizados y agrega localhost.
+5. Crea una cuenta de prueba y verifica que aparezca en Authentication -> Usuarios.
+6. Sube una Memory Card DE PRUEBA de 131072 bytes, descarga y compara.
+
+PUBLICACIÓN EN GITHUB PAGES
+- Sube SOLAMENTE estos archivos web (NO la imagen BIN/CUE del juego).
+- Habilita Pages para ese repositorio.
+- En Firebase Authentication -> Configuración -> Dominios autorizados
+  agrega exactamente el dominio de GitHub Pages, por ejemplo:
+  dtokurisu-png.github.io (NO una URL completa con https:// ni ruta).
+- Las claves firebaseConfig presentes en main.mjs son CONFIGURACIÓN PÚBLICA,
+  pero las credenciales de una cuenta de servicio/admin son PRIVADAS y NO van a GitHub.
+
+SEGURIDAD
+- firestore.rules contiene las reglas por UID que ya publicaste.
+- En Firebase Console -> Firestore Database -> Reglas comprueba que coinciden.
+- No publiques un proyecto con reglas 'allow read, write: if true'.
+- El límite de Firestore Standard por documento es 1 MiB; un save 128 KiB cabe.
+- El plan Spark tiene cuotas. No activa Blaze ni facturación.
+- Cada usuario puede modificar su propio contenido; competir de forma segura
+  necesitaría validación del progreso en un servidor confiable.
+- Un archivo subido manualmente podría guardar datos de otros juegos que estén
+  dentro de la misma Memory Card. Solo subas tarjetas de prueba o propias.
+
+ARCHIVOS
+index.html       Interfaz HTML.
+styles.css       Diseño adaptable oscuro.
+main.mjs         Lógica Firebase Auth/Firestore.
+firestore.rules  Reglas de seguridad por usuario.
+LEEME.txt        Instrucciones.
+
+FIABILIDAD
+- Código verificado sintácticamente, sin prueba real de Firebase en navegador.
+- Para empezar, usar una Memory Card de respaldo: no sobrescribir saves reales.
