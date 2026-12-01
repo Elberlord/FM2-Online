@@ -31,8 +31,8 @@ const roomPath=()=>`rooms/${roomCode}`;
 function validDBUrl(u){try{const v=new URL(u);return v.protocol==='https:'&&(/\.firebaseio\.com$|\.firebasedatabase\.app$/.test(v.hostname));}catch{return false}}
 function connectDatabase(){const url=$('databaseurl').value.trim().replace(/\/$/,'');if(!validDBUrl(url)){setMessage('dbmsg','Copia la URL EXACTA de Realtime Database, no la de Firestore.',true);db=null;refresh();return false;}
 try{db=getDatabase(app,url);localStorage.setItem('fm2_online_rtdb_url',url);setMessage('dbmsg','URL guardada. Conexión disponible para iniciar una sala.');refresh();return true}catch(e){setMessage('dbmsg',shortError(e),true);return false}}
-function refresh(){const logged=!!user; $('signedout').hidden=logged;$('signedin').hidden=!logged;$('signeduser').textContent=user?.displayName||user?.email||'';
-$('roomui').hidden=!roomCode;$('create').disabled=!logged||!db||!!roomCode;$('join').disabled=!logged||!db||!!roomCode;
+function refresh(){const logged=!!user;quickControls(); $('signedout').hidden=logged;$('signedin').hidden=!logged;$('signeduser').textContent=user?.displayName||user?.email||'';
+$('roomui').hidden=!roomCode;$('create').disabled=!logged||!db||!!roomCode||quickSearching;$('join').disabled=!logged||!db||!!roomCode||quickSearching;
 $('startemu').disabled=role!==1||emuBooted||emuLoading||!emuFrameReady||!room?.guestUid||!room?.ready1||!room?.ready2||!hostCard||!guestCard;$('capturecanvas').disabled=role!==1||!room?.guestUid||!room?.ready1||!room?.ready2||!emuBooted;
 $('capturescreen').disabled=role!==1||!room?.guestUid||!room?.ready1||!room?.ready2;
 $('connectguest').disabled=role!==2||!room?.ready1||!room?.ready2;
@@ -122,10 +122,118 @@ else if(kind==='candidate'){let data;try{data=JSON.parse(payload)}catch{return}i
 }catch(e){setMessage('rtcmsg','Señal P2P falló: '+shortError(e),true)}finally{if(db&&roomCode){try{await remove(snap.ref)}catch(_){}}}}
 function attachRoom(code,newRole,initialRoom=null){cleanRoomListener();hostCard=null;guestCard=null;roomCode=code;role=newRole;room=initialRoom;
 unsubRoom=onValue(ref(db,roomPath()),snap=>{const value=snap.val();if(!value){setMessage('roommsg','La sala se cerró.');void resetRoomLocal();return}const stillMember=newRole===1?value.ownerUid===myId():value.guestUid===myId();if(!stillMember){setMessage('roommsg','Tu plaza ya no pertenece a esta sesión.');void resetRoomLocal();return}
-const priorGuest=room?.guestUid||'';room=value;refresh();if(priorGuest&&priorGuest!==room.guestUid){guestCard=null;stopPeer();setMessage('rtcmsg','El invitado salió de la sala.');}
+const priorGuest=room?.guestUid||'';room=value;refresh();if(quickSearching&&room.guestUid)void quickFound();if(priorGuest&&priorGuest!==room.guestUid){guestCard=null;stopPeer();setMessage('rtcmsg','El invitado salió de la sala.');}
 setMessage('roommsg',room.guestUid?'Dos jugadores en la sala. Usad LISTO para preparar el duelo.':'Sala creada. Comparte el código con J2.');},e=>setMessage('roommsg','Error al escuchar sala: '+shortError(e),true));
 unsubSignal=onChildAdded(ref(db,`signals/${code}/${myId()}`),snap=>{void receiveSignal(snap)},e=>setMessage('rtcmsg','Error en señales P2P: '+shortError(e),true));
 void armPresence().catch(e=>setMessage('roommsg','No se pudo registrar presencia: '+shortError(e),true));refresh();}
+/* FM2 QUICKMATCH 1.0 — emparejamiento de lobby, sin tocar emulador ni tarjetas */
+let quickSearching=false, quickMatching=false, quickQueueStop=null, quickExitGuard=null;
+let quickSession=0;
+function quickMessage(message){
+  const el=$('quickstatus');
+  if(el){el.textContent=message||'';el.hidden=!message;}
+}
+function quickControls(){
+  const btn=$('quickmatch'),cancel=$('quickcancel');
+  if(btn)btn.disabled=!user||!db||!!roomCode||quickSearching;
+  if(cancel)cancel.hidden=!quickSearching;
+}
+async function quickUnpublish(){
+  try{await quickExitGuard?.cancel?.()}catch(_){ }
+  quickExitGuard=null;
+  if(db&&user){try{await remove(ref(db,`quickHosts/${user.uid}`))}catch(e){console.warn('No se pudo quitar anuncio:',e)}}
+}
+async function quickStop(closeEmptyRoom=true){
+  ++quickSession;
+  quickSearching=false;
+  quickQueueStop?.();quickQueueStop=null;
+  await quickUnpublish();
+  if(closeEmptyRoom&&role===1&&roomCode&&!room?.guestUid)await leaveRoom();
+  quickMatching=false;
+  quickMessage('');quickControls();
+}
+async function quickFound(){
+  if(!quickSearching)return;
+  quickSearching=false;++quickSession;
+  quickQueueStop?.();quickQueueStop=null;
+  await quickUnpublish();
+  quickMatching=false;
+  quickMessage('Rival encontrado · Pulsa LISTO para cargar tu Memory Card.');
+  quickControls();
+}
+async function quickAdvertise(){
+  if(!db||!user||role!==1||!roomCode)throw Error('No se pudo crear la sala rápida.');
+  const path=ref(db,`quickHosts/${myId()}`);
+  quickExitGuard=onDisconnect(path);
+  await quickExitGuard.remove();
+  await set(path,{code:roomCode,name:personName(),createdAt:Date.now()});
+}
+async function quickHost(session){
+  if(!quickSearching||session!==quickSession||roomCode)return;
+  quickMessage('Buscando rival…');
+  await createRoom();
+  if(!quickSearching||session!==quickSession){
+    if(role===1&&roomCode&&!room?.guestUid)await leaveRoom();
+    return;
+  }
+  if(role!==1||!roomCode)throw Error('No se pudo abrir una sala para el duelo rápido.');
+  await quickAdvertise();
+}
+async function quickReconcile(value){
+  if(!quickSearching||quickMatching||!db||!user)return;
+  const session=quickSession;
+  if(room?.guestUid&&role===1){void quickFound();return}
+  if(role===2){void quickFound();return}
+  const list=Object.entries(value||{}).map(([uid,v])=>({uid,...v}))
+    .filter(v=>/^[A-Z2-9]{8}$/.test(String(v.code||''))&&Number.isFinite(v.createdAt)&&v.createdAt>Date.now()-600000)
+    .sort((a,b)=>a.createdAt-b.createdAt||a.uid.localeCompare(b.uid));
+  const own=list.find(v=>v.uid===myId());
+  const target=list.find(v=>v.uid!==myId()&&(role===0||!own||v.createdAt<own.createdAt||(v.createdAt===own.createdAt&&v.uid<own.uid)));
+  quickMatching=true;
+  try{
+    if(target){
+      if(role===1){
+        const latest=(await get(ref(db,roomPath()))).val();
+        if(latest?.guestUid){void quickFound();return}
+        await quickUnpublish();
+        await leaveRoom();
+      }
+      if(!quickSearching||session!==quickSession)return;
+      quickMessage('Rival encontrado · Conectando duelo…');
+      $('code').value=target.code;
+      await joinRoom();
+      if(role===2){void quickFound();return}
+    }
+    if(!roomCode&&quickSearching&&session===quickSession)await quickHost(session);
+  }catch(e){
+    console.warn('Duelo rápido:',e);
+    if(quickSearching&&session===quickSession){
+      void quickStop().then(()=>quickMessage('No se pudo encontrar rival. Puedes reintentar.')); 
+    }
+  }finally{quickMatching=false;quickControls()}
+}
+function quickBegin(){
+  if(quickSearching||roomCode||!db||!user)return;
+  quickSearching=true;++quickSession;
+  quickMessage('Buscando rival…');quickControls();
+  quickQueueStop=onValue(ref(db,'quickHosts'),snap=>{void quickReconcile(snap.val())},e=>{
+    const reason='No se pudo buscar rival: '+shortError(e);
+    void quickStop().then(()=>quickMessage(reason));
+  });
+}
+function quickInitialize(){
+  const tools=$('lobbypanel')?.querySelector('.join-tools');
+  if(!tools||$('quickmatch'))return;
+  const row=document.createElement('div');
+  row.className='quick-match-row';
+  row.innerHTML='<button type="button" id="quickmatch" class="primary quick-match-button" disabled>⚡ Duelo rápido</button><span id="quickstatus" class="quick-match-status" role="status" aria-live="polite" hidden></span><button type="button" id="quickcancel" class="subtle-button quick-cancel" hidden>Cancelar</button>';
+  tools.before(row);
+  $('quickmatch').addEventListener('click',quickBegin);
+  $('quickcancel').addEventListener('click',()=>{void quickStop()});
+  quickControls();
+}
+/* FIN FM2 QUICKMATCH */
+
 async function createRoom(){if(!db||!user||roomCode)return;const name=personName();for(let attempt=0;attempt<5;attempt++){const code=randomCode();const value={schema:'fm2-pvp-lab-v1',code,ownerUid:myId(),guestUid:'',hostName:name,guestName:'',ready1:false,ready2:false,createdAt:Date.now(),phase:'waiting'};
 try{await set(ref(db,`rooms/${code}`),value);attachRoom(code,1,value);setMessage('roommsg','Sala creada: '+code);return}catch(e){if(attempt===4){setMessage('roommsg','No se pudo crear la sala: '+shortError(e),true);return}}}}
 async function joinRoom(){if(joinBusy)return;joinBusy=true;try{if(!db||!user||roomCode)return;const code=$('code').value.trim().toUpperCase();if(!/^[A-Z2-9]{8}$/.test(code))throw Error('Introduce un código válido de 8 caracteres.');const roomRef=ref(db,`rooms/${code}`);const snap=await get(roomRef);if(!snap.exists())throw Error('La sala no existe.');const data=snap.val();if(data.ownerUid===myId())throw Error('No puedes ocupar ambos mandos desde la misma cuenta.');if(data.phase!=='waiting')throw Error('Sala cerrada o en juego.');const claim=await runTransaction(ref(db,`rooms/${code}/guestUid`),v=>v===''?myId():undefined,{applyLocally:false});if(!claim.committed)throw Error('Otro jugador ocupó J2.');try{await set(ref(db,`rooms/${code}/guestName`),personName());await set(ref(db,`rooms/${code}/ready2`),false);}catch(err){await set(ref(db,`rooms/${code}/guestUid`),'').catch(()=>{});throw err}attachRoom(code,2,{...data,guestUid:myId(),guestName:personName()});setMessage('roommsg','Unido como J2 a '+code);}catch(e){setMessage('roommsg',shortError(e),true)}finally{joinBusy=false}}
@@ -279,8 +387,8 @@ window.addEventListener('message',event=>{
 });
 $('loginform').addEventListener('submit',async e=>{e.preventDefault();try{await signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);setMessage('authmsg','Sesión iniciada correctamente.')}catch(err){setMessage('authmsg',shortError(err),true)}});
 $('register').addEventListener('click',async()=>{try{const r=await createUserWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);await updateProfile(r.user,{displayName:personName()}).catch(()=>{});setMessage('authmsg','Cuenta creada correctamente.')}catch(e){setMessage('authmsg',shortError(e),true)}});
-$('logout').addEventListener('click',async()=>{if(roomCode)await leaveRoom();await signOut(auth).catch(e=>setMessage('authmsg',shortError(e),true))});
-$('savedb').addEventListener('click',connectDatabase);$('create').addEventListener('click',createRoom);$('join').addEventListener('click',joinRoom);$('ready').addEventListener('click',setReady);$('leave').addEventListener('click',leaveRoom);
+$('logout').addEventListener('click',async()=>{if(quickSearching)await quickStop();if(roomCode)await leaveRoom();await signOut(auth).catch(e=>setMessage('authmsg',shortError(e),true))});
+$('savedb').addEventListener('click',connectDatabase);$('create').addEventListener('click',createRoom);$('join').addEventListener('click',joinRoom);$('ready').addEventListener('click',setReady);$('leave').addEventListener('click',async()=>{if(quickSearching)await quickStop(false);await leaveRoom();});
 $('copycode').addEventListener('click',()=>{void navigator.clipboard.writeText(roomCode).then(()=>setMessage('roommsg','Código copiado.')).catch(()=>setMessage('roommsg','Copia el código que aparece arriba.'))});
 $('startemu').addEventListener('click',()=>{
   if(role!==1||emuBooted||emuLoading||!emuFrameReady)return;
@@ -294,6 +402,7 @@ $('startemu').addEventListener('click',()=>{
   setMessage('emumsg','Preparando PlayStation con Memory Card 1 y 2. Después selecciona Versus.');
 });
 $('capturecanvas').addEventListener('click',()=>void startScreen(true));$('capturescreen').addEventListener('click',()=>void startScreen(false));$('connectguest').addEventListener('click',connectGuest);$('disconnect').addEventListener('click',()=>{stopPeer();setMessage('rtcmsg','Conexión detenida.')});
+quickInitialize();
 onAuthStateChanged(auth,next=>{if(!next&&roomCode)void resetRoomLocal();user=next;refresh();if(user&&$('nickname').value==='')$('nickname').value=(user.displayName||user.email.split('@')[0]||'Duelista').slice(0,24)});
 // No depender de un único postMessage de arranque: el iframe puede cargar antes que este módulo.
 $('emuframe').addEventListener('load',()=>{emuFrameReady=true;refresh()});

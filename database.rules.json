@@ -1,67 +1,86 @@
 {
-  "rules": {
-    ".read": false,
-    ".write": false,
-    "rooms": {
-      "$code": {
-        ".read": "auth != null",
-        ".write": "auth != null && ((!data.exists() && newData.exists() && newData.child('ownerUid').val() === auth.uid && newData.child('code').val() === $code && newData.child('schema').val() === 'fm2-pvp-lab-v1') || (data.exists() && !newData.exists() && data.child('ownerUid').val() === auth.uid))",
-        ".validate": "!newData.exists() || (newData.hasChildren(['schema','code','ownerUid','guestUid','hostName','guestName','ready1','ready2','createdAt','phase']) && newData.child('code').val() === $code && newData.child('schema').val() === 'fm2-pvp-lab-v1' && newData.child('ownerUid').isString() && newData.child('createdAt').isNumber())",
-        "ownerUid": {
-          ".validate": "newData.isString() && newData.val().length > 0"
-        },
-        "guestUid": {
-          ".write": "auth != null && data.parent().child('ownerUid').val() !== auth.uid && data.parent().child('phase').val() === 'waiting' && ((!data.exists() || data.val() === '') && newData.val() === auth.uid || data.val() === auth.uid && newData.val() === '')",
-          ".validate": "newData.isString() && newData.val().length <= 128"
-        },
-        "guestName": {
-          ".write": "auth != null && data.parent().child('guestUid').val() === auth.uid",
-          ".validate": "newData.isString() && newData.val().length <= 24"
-        },
-        "ready1": {
-          ".write": "auth != null && data.parent().child('ownerUid').val() === auth.uid",
-          ".validate": "newData.isBoolean()"
-        },
-        "ready2": {
-          ".write": "auth != null && data.parent().child('guestUid').val() === auth.uid",
-          ".validate": "newData.isBoolean()"
-        },
-        "presence": {
-          "$uid": {
-            ".write": "auth != null && auth.uid === $uid && (root.child('rooms').child($code).child('ownerUid').val() === auth.uid || root.child('rooms').child($code).child('guestUid').val() === auth.uid)",
-            ".validate": "newData.isBoolean()"
-          }
-        },
-        "schema": {
-          ".validate": "newData.isString() && newData.val() === 'fm2-pvp-lab-v1'"
-        },
-        "code": {
-          ".validate": "newData.isString() && newData.val() === $code && newData.val().length === 8"
-        },
-        "hostName": {
-          ".validate": "newData.isString() && newData.val().length <= 24"
-        },
-        "createdAt": {
-          ".validate": "newData.isNumber() && newData.val() > 0"
-        },
-        "phase": {
-          ".validate": "newData.isString() && newData.val() === 'waiting'"
-        },
-        "$other": {
-          ".validate": false
-        }
-      }
-    },
-    "signals": {
-      "$code": {
-        "$recipientUid": {
-          ".read": "auth != null && auth.uid === $recipientUid && (root.child('rooms').child($code).child('ownerUid').val() === auth.uid || root.child('rooms').child($code).child('guestUid').val() === auth.uid)",
-          "$messageId": {
-            ".write": "auth != null && ((!data.exists() && newData.exists() && newData.child('sender').val() === auth.uid && (root.child('rooms').child($code).child('ownerUid').val() === auth.uid || root.child('rooms').child($code).child('guestUid').val() === auth.uid) && (root.child('rooms').child($code).child('ownerUid').val() === $recipientUid || root.child('rooms').child($code).child('guestUid').val() === $recipientUid)) || (data.exists() && !newData.exists() && auth.uid === $recipientUid))",
-            ".validate": "!newData.exists() || (newData.hasChildren(['sender','kind','payload','createdAt']) && newData.child('sender').isString() && newData.child('kind').isString() && (newData.child('kind').val() === 'offer' || newData.child('kind').val() === 'answer' || newData.child('kind').val() === 'candidate' || newData.child('kind').val() === 'request') && newData.child('payload').isString() && newData.child('payload').val().length <= 190000 && newData.child('createdAt').isNumber())"
-          }
-        }
-      }
-    }
-  }
+    "rules":  {
+                  ".read":  false,
+                  ".write":  false,
+                  "rooms":  {
+                                "$code":  {
+                                              ".read":  "auth != null",
+                                              ".write":  "auth != null \u0026\u0026 ((!data.exists() \u0026\u0026 newData.exists() \u0026\u0026 newData.child(\u0027ownerUid\u0027).val() === auth.uid \u0026\u0026 newData.child(\u0027code\u0027).val() === $code \u0026\u0026 newData.child(\u0027schema\u0027).val() === \u0027fm2-pvp-lab-v1\u0027) || (data.exists() \u0026\u0026 !newData.exists() \u0026\u0026 data.child(\u0027ownerUid\u0027).val() === auth.uid))",
+                                              ".validate":  "!newData.exists() || (newData.hasChildren([\u0027schema\u0027,\u0027code\u0027,\u0027ownerUid\u0027,\u0027guestUid\u0027,\u0027hostName\u0027,\u0027guestName\u0027,\u0027ready1\u0027,\u0027ready2\u0027,\u0027createdAt\u0027,\u0027phase\u0027]) \u0026\u0026 newData.child(\u0027code\u0027).val() === $code \u0026\u0026 newData.child(\u0027schema\u0027).val() === \u0027fm2-pvp-lab-v1\u0027 \u0026\u0026 newData.child(\u0027ownerUid\u0027).isString() \u0026\u0026 newData.child(\u0027createdAt\u0027).isNumber())",
+                                              "ownerUid":  {
+                                                               ".validate":  "newData.isString() \u0026\u0026 newData.val().length \u003e 0"
+                                                           },
+                                              "guestUid":  {
+                                                               ".write":  "auth != null \u0026\u0026 data.parent().child(\u0027ownerUid\u0027).val() !== auth.uid \u0026\u0026 data.parent().child(\u0027phase\u0027).val() === \u0027waiting\u0027 \u0026\u0026 ((!data.exists() || data.val() === \u0027\u0027) \u0026\u0026 newData.val() === auth.uid || data.val() === auth.uid \u0026\u0026 newData.val() === \u0027\u0027)",
+                                                               ".validate":  "newData.isString() \u0026\u0026 newData.val().length \u003c= 128"
+                                                           },
+                                              "guestName":  {
+                                                                ".write":  "auth != null \u0026\u0026 data.parent().child(\u0027guestUid\u0027).val() === auth.uid",
+                                                                ".validate":  "newData.isString() \u0026\u0026 newData.val().length \u003c= 24"
+                                                            },
+                                              "ready1":  {
+                                                             ".write":  "auth != null \u0026\u0026 data.parent().child(\u0027ownerUid\u0027).val() === auth.uid",
+                                                             ".validate":  "newData.isBoolean()"
+                                                         },
+                                              "ready2":  {
+                                                             ".write":  "auth != null \u0026\u0026 data.parent().child(\u0027guestUid\u0027).val() === auth.uid",
+                                                             ".validate":  "newData.isBoolean()"
+                                                         },
+                                              "presence":  {
+                                                               "$uid":  {
+                                                                            ".write":  "auth != null \u0026\u0026 auth.uid === $uid \u0026\u0026 (root.child(\u0027rooms\u0027).child($code).child(\u0027ownerUid\u0027).val() === auth.uid || root.child(\u0027rooms\u0027).child($code).child(\u0027guestUid\u0027).val() === auth.uid)",
+                                                                            ".validate":  "newData.isBoolean()"
+                                                                        }
+                                                           },
+                                              "schema":  {
+                                                             ".validate":  "newData.isString() \u0026\u0026 newData.val() === \u0027fm2-pvp-lab-v1\u0027"
+                                                         },
+                                              "code":  {
+                                                           ".validate":  "newData.isString() \u0026\u0026 newData.val() === $code \u0026\u0026 newData.val().length === 8"
+                                                       },
+                                              "hostName":  {
+                                                               ".validate":  "newData.isString() \u0026\u0026 newData.val().length \u003c= 24"
+                                                           },
+                                              "createdAt":  {
+                                                                ".validate":  "newData.isNumber() \u0026\u0026 newData.val() \u003e 0"
+                                                            },
+                                              "phase":  {
+                                                            ".validate":  "newData.isString() \u0026\u0026 newData.val() === \u0027waiting\u0027"
+                                                        },
+                                              "$other":  {
+                                                             ".validate":  false
+                                                         }
+                                          }
+                            },
+                  "signals":  {
+                                  "$code":  {
+                                                "$recipientUid":  {
+                                                                      ".read":  "auth != null \u0026\u0026 auth.uid === $recipientUid \u0026\u0026 (root.child(\u0027rooms\u0027).child($code).child(\u0027ownerUid\u0027).val() === auth.uid || root.child(\u0027rooms\u0027).child($code).child(\u0027guestUid\u0027).val() === auth.uid)",
+                                                                      "$messageId":  {
+                                                                                         ".write":  "auth != null \u0026\u0026 ((!data.exists() \u0026\u0026 newData.exists() \u0026\u0026 newData.child(\u0027sender\u0027).val() === auth.uid \u0026\u0026 (root.child(\u0027rooms\u0027).child($code).child(\u0027ownerUid\u0027).val() === auth.uid || root.child(\u0027rooms\u0027).child($code).child(\u0027guestUid\u0027).val() === auth.uid) \u0026\u0026 (root.child(\u0027rooms\u0027).child($code).child(\u0027ownerUid\u0027).val() === $recipientUid || root.child(\u0027rooms\u0027).child($code).child(\u0027guestUid\u0027).val() === $recipientUid)) || (data.exists() \u0026\u0026 !newData.exists() \u0026\u0026 auth.uid === $recipientUid))",
+                                                                                         ".validate":  "!newData.exists() || (newData.hasChildren([\u0027sender\u0027,\u0027kind\u0027,\u0027payload\u0027,\u0027createdAt\u0027]) \u0026\u0026 newData.child(\u0027sender\u0027).isString() \u0026\u0026 newData.child(\u0027kind\u0027).isString() \u0026\u0026 (newData.child(\u0027kind\u0027).val() === \u0027offer\u0027 || newData.child(\u0027kind\u0027).val() === \u0027answer\u0027 || newData.child(\u0027kind\u0027).val() === \u0027candidate\u0027 || newData.child(\u0027kind\u0027).val() === \u0027request\u0027) \u0026\u0026 newData.child(\u0027payload\u0027).isString() \u0026\u0026 newData.child(\u0027payload\u0027).val().length \u003c= 190000 \u0026\u0026 newData.child(\u0027createdAt\u0027).isNumber())"
+                                                                                     }
+                                                                  }
+                                            }
+                              },
+                  "quickHosts":  {
+                                     ".read":  "auth != null",
+                                     "$uid":  {
+                                                  ".write":  "auth != null \u0026\u0026 auth.uid === $uid",
+                                                  ".validate":  "!newData.exists() || (newData.hasChildren([\u0027code\u0027,\u0027name\u0027,\u0027createdAt\u0027]) \u0026\u0026 newData.child(\u0027code\u0027).isString() \u0026\u0026 newData.child(\u0027code\u0027).val().matches(/^[A-Z2-9]{8}$/) \u0026\u0026 newData.child(\u0027name\u0027).isString() \u0026\u0026 newData.child(\u0027name\u0027).val().length \u003c= 24 \u0026\u0026 newData.child(\u0027createdAt\u0027).isNumber() \u0026\u0026 newData.child(\u0027createdAt\u0027).val() \u003e now - 60000 \u0026\u0026 newData.child(\u0027createdAt\u0027).val() \u003c= now + 60000 \u0026\u0026 root.child(\u0027rooms\u0027).child(newData.child(\u0027code\u0027).val()).child(\u0027ownerUid\u0027).val() === auth.uid)",
+                                                  "code":  {
+                                                               ".validate":  "newData.isString()"
+                                                           },
+                                                  "name":  {
+                                                               ".validate":  "newData.isString()"
+                                                           },
+                                                  "createdAt":  {
+                                                                    ".validate":  "newData.isNumber()"
+                                                                },
+                                                  "$other":  {
+                                                                 ".validate":  false
+                                                             }
+                                              }
+                                 }
+              }
 }

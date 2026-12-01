@@ -158,3 +158,30 @@ button.danger { color:#ffb3b9;background:#38242f;border-color:#5c3947; }
 @media(max-width:760px){.workspace{grid-template-columns:minmax(0,1fr)}.hero{padding:26px 0 21px}.hero h1{font-size:35px}.header-nav a:last-child{display:none}.header-inner{padding:12px 17px;gap:12px}.app-shell{padding:0 16px}.header-nav{gap:1px}.header-nav a{padding:7px;font-size:12px}.build-pill{font-size:10px;padding:5px 7px}.logo{font-size:17px;gap:7px}.brand-emblem{width:32px;height:32px}.panel{padding:18px}.emu{min-height:unset;aspect-ratio:16/9}.emu iframe{height:100%}.stream-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.header-nav a:first-child{display:none}.hero h1{font-size:31px}.section-kicker{font-size:8px}.panel h2{font-size:17px}.status-marker{font-size:8px}.panel{border-radius:14px;padding:15px}.step-number{width:34px;height:34px}.emu-toolbar{gap:10px}.stream-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.stream-actions button{font-size:11px}#gamepad{justify-content:center}.footer span:last-child{display:none}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important}}
+
+/* FM2 QUICKMATCH · controles compactos y discretos */
+button:not([data-button]) {
+  min-height: 34px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .01em;
+  box-shadow: none;
+}
+button:not([data-button]).primary {background:#00ffdf;color:#062427;border-color:#00ebd0;}
+button:not([data-button]).danger {background:transparent;border-color:#593c46;}
+.join-tools>#create {justify-self:start;min-width:0;}
+.start-game {height:auto;min-height:37px;min-width:0;white-space:normal;}
+.stream-actions {display:flex;flex-wrap:wrap;gap:7px;}
+.stream-actions button {flex:0 1 auto;padding:7px 12px;min-width:0;}
+.room-actions button:first-child {flex:0 1 auto;}
+.quick-match-row {display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:10px 0 15px;}
+.quick-match-button {font-size:12px!important;padding:8px 16px!important;}
+.quick-match-status {color:#a6e9e0;font-size:11px;line-height:1.35;}
+.quick-cancel {color:#8eaeb6!important;font-size:11px!important;padding:5px 9px!important;min-height:29px!important;}
+@media(max-width:480px){
+  .quick-match-status {flex-basis:100%;order:3;}
+  .stream-actions {display:flex;flex-wrap:wrap;}
+  .join-tools>#create {grid-column:1/-1;}
+}
