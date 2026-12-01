@@ -1,22 +1,191 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#08131a">
-<title>FM2 Online · Sala PvP experimental</title>
-<link rel="stylesheet" href="./pvp.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#071118">
+  <meta name="description" content="FM2 Online: cuenta, sala 1 contra 1 y laboratorio de emulación PlayStation.">
+  <title>FM2 Online · Arena PvP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./pvp.css?v=0.3">
 </head>
 <body>
-<header class="header"><a class="logo" href="./index.html">✦ FM2 <span>ONLINE</span></a><div class="pill">PvP · LAB 0.2</div></header>
-<main>
-<section class="hero"><p class="eyebrow">DUELISTAS CONECTADOS</p><h1>SALAS <em>1 VS 1</em></h1><p>Cuentas Firebase, salas inspiradas en Hallvalla y vídeo WebRTC. El mando 2 del emulador es una integración experimental.</p></section>
-<div class="layout">
-<section class="panel" id="authpanel"><h2>01 · Tu cuenta</h2><div id="signedout"><p class="hint">Utiliza la cuenta que ya creaste en FM2 Online.</p><form id="loginform"><label>Correo electrónico<input id="email" type="email" autocomplete="email" required placeholder="correo@ejemplo.com"></label><label>Contraseña<input id="password" type="password" autocomplete="current-password" required minlength="6"></label><button class="primary" type="submit">Entrar</button></form><button id="register" type="button">Crear cuenta con estos datos</button></div><div id="signedin" hidden><p class="success">Sesión iniciada como <strong id="signeduser"></strong></p><button id="logout" type="button">Cerrar sesión</button></div><p id="authmsg" class="status" role="status"></p></section>
-<section class="panel"><h2>02 · Realtime Database</h2><p class="hint">Pega la URL exacta que muestra Firebase → Realtime Database. Este dato queda guardado solo en este navegador.</p><label>URL de Realtime Database<input id="databaseurl" type="url" spellcheck="false" placeholder="https://nombre-default-rtdb.firebaseio.com"></label><button id="savedb" type="button">Guardar conexión</button><p id="dbmsg" class="status" role="status"></p></section>
-<section class="panel" id="lobbypanel"><h2>03 · Sala PvP</h2><label>Nombre visible<input id="nickname" maxlength="24" placeholder="Duelista"></label><div class="actions"><button id="create" class="primary" disabled>Crear sala</button><input id="code" maxlength="8" pattern="[A-Za-z0-9]{8}" placeholder="CÓDIGO 8" autocomplete="off" aria-label="Código de sala"><button id="join" disabled>Unirse</button></div><div id="roomui" hidden><div class="roomcode">Sala <strong id="roomcode"></strong><button id="copycode">Copiar</button></div><div class="players"><div>J1 · <strong id="p1name">—</strong> <span id="p1ready" class="tag">Esperando</span> <small id="p1presence"></small></div><div>J2 · <strong id="p2name">—</strong> <span id="p2ready" class="tag">Esperando</span> <small id="p2presence"></small></div></div><p id="rolemsg" class="hint"></p><div class="actions"><button id="ready" class="primary">Estoy listo</button><button id="leave" class="danger">Salir de la sala</button></div></div><p id="roommsg" class="status" role="status">Inicia sesión para crear una sala.</p></section>
-<section class="panel"><h2>04 · Emulador PS1 (anfitrión)</h2><p class="hint">Solo el anfitrión selecciona el juego desde su equipo. <strong>NO se sube el disco a Firebase ni GitHub.</strong> Usa la V124 validada, no V125.</p><label>Disco local (.bin; experimental también .zip)<input id="romfile" type="file" accept=".bin,.zip,.chd,.pbp,.iso,.img"></label><label>BIOS PS1 propia (opcional, .bin)<input id="biosfile" type="file" accept=".bin"></label><button id="startemu" disabled>Iniciar emulador local</button><p class="hint">El archivo BIN V124 ocupa aproximadamente 518 MB sin comprimir: el navegador puede quedarse sin memoria. El núcleo PS1 y el modo 2 jugadores necesitan pruebas reales.</p><div class="emu" id="emuwrap"><iframe id="emuframe" title="Emulador FM2" src="./emulator.html" allow="autoplay; gamepad" loading="eager"></iframe></div><p id="emumsg" class="status" role="status"></p></section>
-<section class="panel" id="stream-panel"><h2>05 · Conexión entre jugadores</h2><p class="hint">El J1 comparte el vídeo del emulador. El J2 recibe la imagen y envía pulsaciones del segundo mando mediante WebRTC. No está garantizado con todos los routers.</p><div class="actions"><button id="capturecanvas" disabled>J1 · Transmitir emulador</button><button id="capturescreen" disabled>J1 · Compartir pestaña (audio)</button><button id="connectguest" disabled>J2 · Conectarme</button><button id="disconnect" disabled>Desconectar vídeo</button></div><video id="remotevideo" autoplay playsinline controls hidden></video><p id="rtcmsg" class="status" role="status">Sin conexión P2P.</p><p class="hint"><strong>Privacidad:</strong> al compartir pestaña, elige únicamente la pestaña del juego; no compartas el escritorio completo. Audio solo si el navegador lo permite.</p></section>
-<section class="panel controls"><h2>06 · Mando del jugador 2 (experimental)</h2><p class="hint">El invitado puede pulsar estos botones o usar el teclado. Al anfitrión se le muestran en el emulador como teclas del segundo jugador; su reconocimiento por EmulatorJS aún debe verificarse.</p><div id="gamepad"><div class="dpad"><button data-button="up" aria-label="Arriba">▲</button><div><button data-button="left" aria-label="Izquierda">◀</button><button data-button="down" aria-label="Abajo">▼</button><button data-button="right" aria-label="Derecha">▶</button></div></div><div class="face"><div><button data-button="triangle">△</button><button data-button="square">□</button></div><div><button data-button="cross">✕</button><button data-button="circle">○</button></div></div><div class="meta"><button data-button="l1">L1</button><button data-button="select">SELECT</button><button data-button="start">START</button><button data-button="r1">R1</button></div></div><p id="padmsg" class="status">Teclado invitado: flechas, Z (✕), X (○), A (□), S (△), Enter (START).</p></section>
-</div>
-<section class="panel disclaimer"><h2>Estado real de esta beta</h2><p><strong>Implementado:</strong> autenticación, creación/unión a salas, estado LISTO, señalización P2P, vídeo desde canvas o pestaña, botones del mando remoto y reglas de RTDB. <strong>Pendiente de validar con dos usuarios:</strong> conectividad WebRTC real, arranque de V124 en navegador y la asignación efectiva del mando 2 al núcleo de PS1. No representa un PvP terminado ni incluye contenido del juego.</p></section>
-</main><script type="module" src="./pvp.mjs"></script></body>
+  <header class="header">
+    <div class="header-inner">
+      <a class="logo" href="./index.html" aria-label="FM2 Online, volver al inicio">
+        <span class="brand-emblem" aria-hidden="true">✦</span>
+        <span class="brand-name">FM2 <b>ONLINE</b></span>
+      </a>
+      <nav class="header-nav" aria-label="Navegación">
+        <a href="./index.html">Inicio</a>
+        <a href="#lobbypanel" class="active" aria-current="page">Duelo PvP</a>
+        <a href="#emulator-panel">Emulador</a>
+      </nav>
+      <span class="build-pill"><span class="status-led" aria-hidden="true"></span> LAB PvP <strong>v0.3</strong></span>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <section class="hero" aria-labelledby="hero-title">
+      <div>
+        <p class="eyebrow"><span class="eyebrow-line"></span> LABORATORIO MULTIJUGADOR</p>
+        <h1 id="hero-title">Tu arena. <em>Tu duelo.</em></h1>
+        <p class="hero-desc">Prepara tu cuenta, crea una sala e invita a otro duelista. El combate por emulador todavía está en pruebas.</p>
+      </div>
+      <div class="hero-guide" aria-label="Preparación">
+        <span><b>01</b> Cuenta</span><i aria-hidden="true"></i>
+        <span><b>02</b> Sala</span><i aria-hidden="true"></i>
+        <span><b>03</b> Juego</span>
+      </div>
+    </section>
+
+    <div class="workspace">
+      <aside class="sidebar" aria-label="Cuenta y preparación de sala">
+        <section class="panel account-panel" id="authpanel" aria-labelledby="account-title">
+          <div class="panel-heading">
+            <div class="panel-title-group"><span class="step-number">01</span><div><p class="section-kicker">IDENTIFICACIÓN</p><h2 id="account-title">Tu cuenta</h2></div></div>
+            <span class="mini-icon" aria-hidden="true">◉</span>
+          </div>
+          <div id="signedout">
+            <p class="panel-intro">Entra para crear una sala o jugar con un amigo.</p>
+            <form id="loginform">
+              <label for="email">Correo electrónico
+                <input id="email" type="email" autocomplete="email" required placeholder="tucorreo@ejemplo.com">
+              </label>
+              <label for="password">Contraseña
+                <input id="password" type="password" autocomplete="current-password" minlength="6" required placeholder="Al menos 6 caracteres">
+              </label>
+              <div class="auth-actions">
+                <button class="primary" type="submit">Iniciar sesión</button>
+                <button class="subtle-button" id="register" type="button">Crear cuenta</button>
+              </div>
+            </form>
+          </div>
+          <div id="signedin" hidden>
+            <div class="account-online"><span class="online-avatar">✦</span><div><span class="online-label">CUENTA CONECTADA</span><strong id="signeduser"></strong></div></div>
+            <button class="subtle-button" id="logout" type="button">Cerrar sesión</button>
+          </div>
+          <p id="authmsg" class="status" role="status"></p>
+        </section>
+
+        <section class="panel lobby-panel" id="lobbypanel" aria-labelledby="lobby-title">
+          <div class="panel-heading">
+            <div class="panel-title-group"><span class="step-number">02</span><div><p class="section-kicker">ENCUENTRA A TU RIVAL</p><h2 id="lobby-title">Sala de duelo</h2></div></div>
+            <span class="mini-icon" aria-hidden="true">♜</span>
+          </div>
+          <label for="nickname">Nombre de duelista
+            <input id="nickname" maxlength="24" placeholder="Tu nombre en la sala">
+          </label>
+          <div class="join-tools">
+            <button id="create" class="primary" disabled>+ Crear sala</button>
+            <div class="join-code"><input id="code" maxlength="8" pattern="[A-Za-z0-9]{8}" placeholder="CÓDIGO DE SALA" autocomplete="off" aria-label="Código de sala de ocho caracteres"></div>
+            <button id="join" disabled>Unirse</button>
+          </div>
+          <div id="roomui" hidden>
+            <div class="roomcode"><div><small>TU SALA</small><strong id="roomcode"></strong></div><button id="copycode" type="button" class="subtle-button">Copiar</button></div>
+            <div class="players">
+              <div><span class="player-id">J1</span><strong id="p1name">—</strong><span id="p1ready" class="tag">Esperando</span><small id="p1presence"></small></div>
+              <div><span class="player-id">J2</span><strong id="p2name">—</strong><span id="p2ready" class="tag">Esperando</span><small id="p2presence"></small></div>
+            </div>
+            <p id="rolemsg" class="hint"></p>
+            <div class="room-actions"><button id="ready" class="primary">Estoy listo</button><button id="leave" class="danger">Salir</button></div>
+          </div>
+          <p id="roommsg" class="status" role="status">Inicia sesión para crear una sala.</p>
+        </section>
+
+        <section class="panel db-panel" aria-labelledby="database-title">
+          <div class="panel-heading panel-heading-compact">
+            <div class="panel-title-group"><span class="step-number">✓</span><div><p class="section-kicker">CONFIGURACIÓN</p><h2 id="database-title">Firebase PvP</h2></div></div>
+            <span class="small-tag">URL preparada</span>
+          </div>
+          <p id="dbmsg" class="status" role="status">Preparando Realtime Database…</p>
+          <details class="settings-details">
+            <summary>Ver configuración avanzada <span aria-hidden="true">⌄</span></summary>
+            <p class="hint">Solo cambia esta URL si tu Realtime Database utiliza otra dirección.</p>
+            <label for="databaseurl">Dirección de Realtime Database
+              <input id="databaseurl" type="url" spellcheck="false" placeholder="https://nombre-default-rtdb.firebaseio.com">
+            </label>
+            <button id="savedb" class="subtle-button" type="button">Guardar conexión</button>
+          </details>
+        </section>
+      </aside>
+
+      <div class="main-column">
+        <section class="panel emulator-panel" id="emulator-panel" aria-labelledby="emulator-title">
+          <div class="panel-heading">
+            <div class="panel-title-group"><span class="step-number">03</span><div><p class="section-kicker">PLAYSTATION 1</p><h2 id="emulator-title">Pantalla de juego</h2></div></div>
+            <span class="status-marker"><span class="marker-dot"></span> EXPERIMENTAL</span>
+          </div>
+          <div class="emu" id="emuwrap">
+            <iframe id="emuframe" title="Emulador FM2" src="./emulator.html" allow="autoplay; gamepad" loading="eager"></iframe>
+          </div>
+          <div class="emu-toolbar">
+            <div class="file-control">
+              <label for="romfile">Seleccionar disco local <span>(BIN / ISO / CHD)</span></label>
+              <input id="romfile" type="file" accept=".bin,.zip,.chd,.pbp,.iso,.img">
+            </div>
+            <button id="startemu" class="primary start-game" disabled>▶ Iniciar juego</button>
+          </div>
+          <details class="settings-details bios-details">
+            <summary>BIOS de PS1 y notas del emulador <span aria-hidden="true">⌄</span></summary>
+            <label for="biosfile">BIOS PS1 propia (opcional, .bin)
+              <input id="biosfile" type="file" accept=".bin">
+            </label>
+            <p class="hint">Usa tu disco V124 validado. El archivo se abre localmente en tu navegador: no se sube a GitHub ni a Firebase. El funcionamiento y el segundo mando aún requieren pruebas.</p>
+          </details>
+          <p id="emumsg" class="status" role="status"></p>
+        </section>
+
+        <section class="panel stream-panel" id="stream-panel" aria-labelledby="stream-title">
+          <div class="panel-heading">
+            <div class="panel-title-group"><span class="step-number">04</span><div><p class="section-kicker">ENLACE ENTRE JUGADORES</p><h2 id="stream-title">Transmisión PvP</h2></div></div>
+            <span class="small-tag">WebRTC · P2P</span>
+          </div>
+          <p class="panel-intro">El anfitrión transmite el juego. El invitado recibe la imagen y envía sus controles. Esta conexión aún está en fase de prueba.</p>
+          <div class="stream-actions">
+            <button id="capturecanvas" disabled>J1 · Transmitir juego</button>
+            <button id="capturescreen" disabled>J1 · Compartir pestaña</button>
+            <button id="connectguest" class="primary" disabled>J2 · Conectarme</button>
+            <button id="disconnect" class="danger" disabled>Desconectar</button>
+          </div>
+          <video id="remotevideo" autoplay playsinline controls hidden></video>
+          <p id="rtcmsg" class="status" role="status">Sin conexión P2P.</p>
+          <details class="settings-details">
+            <summary>Privacidad de la transmisión <span aria-hidden="true">⌄</span></summary>
+            <p class="hint">Al compartir la pantalla, selecciona únicamente la pestaña del juego y no el escritorio completo. El audio depende del navegador y de tus permisos.</p>
+          </details>
+        </section>
+
+        <details class="panel gamepad-panel" id="pad-panel">
+          <summary class="gamepad-summary"><span class="panel-title-group"><span class="step-number">05</span><span><span class="section-kicker">CONTROL DEL INVITADO</span><strong>Mando del jugador 2</strong></span></span><span class="gamepad-chevron" aria-hidden="true">⌄</span></summary>
+          <p class="panel-intro">Controles remotos experimentales. La compatibilidad con el mando 2 de EmulatorJS todavía necesita verificarse.</p>
+          <div id="gamepad">
+            <div class="dpad"><button data-button="up" aria-label="Arriba">▲</button><div><button data-button="left" aria-label="Izquierda">◀</button><button data-button="down" aria-label="Abajo">▼</button><button data-button="right" aria-label="Derecha">▶</button></div></div>
+            <div class="face"><div><button data-button="triangle">△</button><button data-button="square">□</button></div><div><button data-button="cross">✕</button><button data-button="circle">○</button></div></div>
+            <div class="meta"><button data-button="l1">L1</button><button data-button="select">SELECT</button><button data-button="start">START</button><button data-button="r1">R1</button></div>
+          </div>
+          <p id="padmsg" class="status">Teclado invitado: flechas, Z (✕), X (○), A (□), S (△), Enter (START).</p>
+        </details>
+      </div>
+    </div>
+
+    <details class="disclaimer">
+      <summary>Estado de la beta y limitaciones</summary>
+      <p><strong>Implementado:</strong> autenticación Firebase, salas con código, estados LISTO, señalización WebRTC, captura de vídeo y envío experimental de botones. <strong>Pendiente de validar:</strong> conexión real de dos personas, ejecución completa del juego V124 en el navegador y asignación del mando 2 al núcleo de PlayStation. Esta web no incluye el disco del juego.</p>
+    </details>
+    <footer class="footer"><span>FM2 ONLINE · LABORATORIO PvP v0.3</span><span>Interfaz optimizada para escritorio y móvil</span></footer>
+  </main>
+  <script>
+    // Dirección facilitada por el propietario de este proyecto. No contiene credenciales.
+    // Conservar cualquier URL que el usuario haya elegido manualmente.
+    try {
+      if (!localStorage.getItem('fm2_online_rtdb_url')) {
+        localStorage.setItem('fm2_online_rtdb_url', 'https://fm2-online-default-rtdb.firebaseio.com');
+      }
+    } catch (_) { /* El usuario puede introducirla en ajustes manualmente. */ }
+  </script>
+  <script type="module" src="./pvp.mjs"></script>
+</body>
 </html>
