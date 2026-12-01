@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#071118">
-  <meta name="description" content="FM2 Online: cuenta, sala 1 contra 1 y laboratorio de emulación PlayStation.">
+  <meta name="description" content="FM2 Online: dos jugadores, una partida Versus de PlayStation por Internet.">
   <title>FM2 Online · Arena PvP</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./pvp.css?v=0.3">
+  <link rel="stylesheet" href="./pvp.css?v=0.4">
 </head>
 <body>
   <header class="header">
@@ -23,16 +23,16 @@
         <a href="#lobbypanel" class="active" aria-current="page">Duelo PvP</a>
         <a href="#emulator-panel">Emulador</a>
       </nav>
-      <span class="build-pill"><span class="status-led" aria-hidden="true"></span> LAB PvP <strong>v0.3</strong></span>
+      <span class="build-pill"><span class="status-led" aria-hidden="true"></span> DUELO ONLINE</span>
     </div>
   </header>
 
   <main class="app-shell">
     <section class="hero" aria-labelledby="hero-title">
       <div>
-        <p class="eyebrow"><span class="eyebrow-line"></span> LABORATORIO MULTIJUGADOR</p>
+        <p class="eyebrow"><span class="eyebrow-line"></span> DOS JUGADORES · UNA PARTIDA</p>
         <h1 id="hero-title">Tu arena. <em>Tu duelo.</em></h1>
-        <p class="hero-desc">Prepara tu cuenta, crea una sala e invita a otro duelista. El combate por emulador todavía está en pruebas.</p>
+        <p class="hero-desc">Crea una sala, invita a un rival y juega el modo Versus de FM2 con dos mandos, desde dos navegadores.</p>
       </div>
       <div class="hero-guide" aria-label="Preparación">
         <span><b>01</b> Cuenta</span><i aria-hidden="true"></i>
@@ -116,25 +116,15 @@
         <section class="panel emulator-panel" id="emulator-panel" aria-labelledby="emulator-title">
           <div class="panel-heading">
             <div class="panel-title-group"><span class="step-number">03</span><div><p class="section-kicker">PLAYSTATION 1</p><h2 id="emulator-title">Pantalla de juego</h2></div></div>
-            <span class="status-marker"><span class="marker-dot"></span> EXPERIMENTAL</span>
+            <span class="status-marker"><span class="marker-dot"></span> PARTIDA COMPARTIDA</span>
           </div>
           <div class="emu" id="emuwrap">
-            <iframe id="emuframe" title="Emulador FM2" src="./emulator.html" allow="autoplay; gamepad" loading="eager"></iframe>
+            <iframe id="emuframe" title="Emulador FM2" src="./emulator.html?v=0.4" allow="autoplay; gamepad" loading="eager"></iframe>
           </div>
           <div class="emu-toolbar">
-            <div class="file-control">
-              <label for="romfile">Seleccionar disco local <span>(BIN / ISO / CHD)</span></label>
-              <input id="romfile" type="file" accept=".bin,.zip,.chd,.pbp,.iso,.img">
-            </div>
-            <button id="startemu" class="primary start-game" disabled>▶ Iniciar juego</button>
+            <p class="hint">El anfitrión inicia FM2 desde la web. Dentro del juego selecciona <strong>Versus</strong>. El segundo jugador solo necesita conectarse a esta sala.</p>
+            <button id="startemu" class="primary start-game" disabled>▶ Iniciar FM2</button>
           </div>
-          <details class="settings-details bios-details">
-            <summary>BIOS de PS1 y notas del emulador <span aria-hidden="true">⌄</span></summary>
-            <label for="biosfile">BIOS PS1 propia (opcional, .bin)
-              <input id="biosfile" type="file" accept=".bin">
-            </label>
-            <p class="hint">Usa tu disco V124 validado. El archivo se abre localmente en tu navegador: no se sube a GitHub ni a Firebase. El funcionamiento y el segundo mando aún requieren pruebas.</p>
-          </details>
           <p id="emumsg" class="status" role="status"></p>
         </section>
 
@@ -143,7 +133,7 @@
             <div class="panel-title-group"><span class="step-number">04</span><div><p class="section-kicker">ENLACE ENTRE JUGADORES</p><h2 id="stream-title">Transmisión PvP</h2></div></div>
             <span class="small-tag">WebRTC · P2P</span>
           </div>
-          <p class="panel-intro">El anfitrión transmite el juego. El invitado recibe la imagen y envía sus controles. Esta conexión aún está en fase de prueba.</p>
+          <p class="panel-intro">J1 comparte la imagen y J2 maneja el segundo puerto de la PS1 desde su teclado o mando Bluetooth/USB. Ambos juegan la misma partida Versus.</p>
           <div class="stream-actions">
             <button id="capturecanvas" disabled>J1 · Transmitir juego</button>
             <button id="capturescreen" disabled>J1 · Compartir pestaña</button>
@@ -160,22 +150,22 @@
 
         <details class="panel gamepad-panel" id="pad-panel">
           <summary class="gamepad-summary"><span class="panel-title-group"><span class="step-number">05</span><span><span class="section-kicker">CONTROL DEL INVITADO</span><strong>Mando del jugador 2</strong></span></span><span class="gamepad-chevron" aria-hidden="true">⌄</span></summary>
-          <p class="panel-intro">Controles remotos experimentales. La compatibilidad con el mando 2 de EmulatorJS todavía necesita verificarse.</p>
+          <p class="panel-intro">El teclado, los botones de pantalla y los mandos Bluetooth/USB controlan el segundo mando de la PS1 cuando el enlace WebRTC está conectado.</p>
           <div id="gamepad">
             <div class="dpad"><button data-button="up" aria-label="Arriba">▲</button><div><button data-button="left" aria-label="Izquierda">◀</button><button data-button="down" aria-label="Abajo">▼</button><button data-button="right" aria-label="Derecha">▶</button></div></div>
             <div class="face"><div><button data-button="triangle">△</button><button data-button="square">□</button></div><div><button data-button="cross">✕</button><button data-button="circle">○</button></div></div>
-            <div class="meta"><button data-button="l1">L1</button><button data-button="select">SELECT</button><button data-button="start">START</button><button data-button="r1">R1</button></div>
+            <div class="meta"><button data-button="l1">L1</button><button data-button="l2">L2</button><button data-button="select">SELECT</button><button data-button="start">START</button><button data-button="r1">R1</button><button data-button="r2">R2</button></div>
           </div>
-          <p id="padmsg" class="status">Teclado invitado: flechas, Z (✕), X (○), A (□), S (△), Enter (START).</p>
+          <p id="padmsg" class="status">Teclado J2: flechas, Z (✕), X (○), A (□), S (△), Enter (START); o mando Bluetooth/USB.</p>
         </details>
       </div>
     </div>
 
     <details class="disclaimer">
       <summary>Estado de la beta y limitaciones</summary>
-      <p><strong>Implementado:</strong> autenticación Firebase, salas con código, estados LISTO, señalización WebRTC, captura de vídeo y envío experimental de botones. <strong>Pendiente de validar:</strong> conexión real de dos personas, ejecución completa del juego V124 en el navegador y asignación del mando 2 al núcleo de PlayStation. Esta web no incluye el disco del juego.</p>
+      <p>La sala usa Firebase, transmite con WebRTC y envía el segundo mando al núcleo de PlayStation mediante la API de EmulatorJS. La conectividad entre redes depende del NAT y puede necesitar un servidor TURN. El juego sigue siendo el mismo que en Historia.</p>
     </details>
-    <footer class="footer"><span>FM2 ONLINE · LABORATORIO PvP v0.3</span><span>Interfaz optimizada para escritorio y móvil</span></footer>
+    <footer class="footer"><span>FM2 ONLINE · DUELO ONLINE</span></footer>
   </main>
   <script>
     // Dirección facilitada por el propietario de este proyecto. No contiene credenciales.
@@ -186,6 +176,6 @@
       }
     } catch (_) { /* El usuario puede introducirla en ajustes manualmente. */ }
   </script>
-  <script type="module" src="./pvp.mjs"></script>
+  <script type="module" src="./pvp.mjs?v=0.4"></script>
 </body>
 </html>

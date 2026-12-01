@@ -1,7 +1,7 @@
 /**
- * FM2 Online PvP Lab v0.2 — Firebase lobby + WebRTC streaming/input experiment.
- * Hallvalla-inspired room ownership, atomic J2 claim and onDisconnect presence.
- * The PS1 emulator's P2 keyboard integration is NOT asserted as tested.
+ * FM2 Online PvP · sala Firebase, streaming WebRTC, mando 2 directo por libretro.
+ * Se usa la partida PS1 del anfitrión en modo Versus, sin alterar la V124.
+ * WebRTC puede necesitar un relay TURN en redes con NAT estricto.
  */
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,updateProfile} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
@@ -15,8 +15,10 @@ const rtcConfig={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:s
 const allowedButtons=new Set(['up','down','left','right','cross','circle','square','triangle','start','select','l1','r1','l2','r2']);
 const keys={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',z:'cross',x:'circle',a:'square',s:'triangle',Enter:'start',Backspace:'select',q:'l1',e:'r1'};
 let db=null,roomCode='',role=0,room=null,unsubRoom=null,unsubSignal=null,disconnectGuard=null;
-let pc=null,channel=null,mediaStream=null,remoteDescriptionSet=false,pendingIce=[],emuBooted=false;
+let pc=null,channel=null,mediaStream=null,remoteDescriptionSet=false,pendingIce=[],emuBooted=false,emuLoading=false,emuFrameReady=false;
 let user=auth.currentUser,buttonHeld=new Set(),offerBusy=false,joinBusy=false;
+const heldBy={keyboard:new Set(),pointer:new Set(),gamepad:new Set()};
+let guestControllerName='',lastPadHint='';
 const setMessage=(id,message,error=false)=>{const n=$(id);n.textContent=String(message||'');n.classList.toggle('error',error)};
 const shortError=e=>{console.error('[FM2 PvP]',e);return String(e?.code==='PERMISSION_DENIED'?'Permiso denegado por reglas de Realtime Database. Revisa database.rules.json.':e?.message||e)};
 const personName=()=>($('nickname').value.trim().slice(0,24)||user?.displayName?.slice(0,24)||'Duelista');
@@ -28,7 +30,7 @@ function connectDatabase(){const url=$('databaseurl').value.trim().replace(/\/$/
 try{db=getDatabase(app,url);localStorage.setItem('fm2_online_rtdb_url',url);setMessage('dbmsg','URL guardada. Conexión disponible para iniciar una sala.');refresh();return true}catch(e){setMessage('dbmsg',shortError(e),true);return false}}
 function refresh(){const logged=!!user; $('signedout').hidden=logged;$('signedin').hidden=!logged;$('signeduser').textContent=user?.displayName||user?.email||'';
 $('roomui').hidden=!roomCode;$('create').disabled=!logged||!db||!!roomCode;$('join').disabled=!logged||!db||!!roomCode;
-$('startemu').disabled=role!==1;$('capturecanvas').disabled=role!==1||!room?.guestUid||!room?.ready1||!room?.ready2||!emuBooted;
+$('startemu').disabled=role!==1||emuBooted||emuLoading||!emuFrameReady;$('capturecanvas').disabled=role!==1||!room?.guestUid||!room?.ready1||!room?.ready2||!emuBooted;
 $('capturescreen').disabled=role!==1||!room?.guestUid||!room?.ready1||!room?.ready2;
 $('connectguest').disabled=role!==2||!room?.ready1||!room?.ready2;
 $('disconnect').disabled=!pc&&!mediaStream;$('ready').disabled=!room||!otherId()&&role===2;
@@ -37,15 +39,21 @@ $('roomcode').textContent=roomCode;$('p1name').textContent=room.hostName||'Anfit
 for(const [which,ready,presence] of [['p1',room.ready1,room?.presence?.[room.ownerUid]],['p2',room.ready2,room?.presence?.[room.guestUid]]]){
 $(which+'ready').textContent=ready?'LISTO':'No listo';$(which+'ready').classList.toggle('yes',!!ready);$(which+'presence').textContent=presence===true?'● Conectado':'○ Sin señal';}
 $('ready').textContent=(role===1?room.ready1:room.ready2)?'Cancelar LISTO':'Estoy listo';
-$('rolemsg').textContent=role===1?'Eres J1 (anfitrión). Carga tu disco local y comparte el vídeo.':'Eres J2 (invitado). Cuando ambos estén LISTO, pulsa Conectarme.';
+$('rolemsg').textContent=role===1?'Eres J1. Inicia FM2, entra al modo Versus y transmite el juego.':'Eres J2. Al conectar el vídeo, tu teclado o mando controla el puerto 2 de la PS1.';
 }
 function randomCode(){const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const bytes=new Uint8Array(8);crypto.getRandomValues(bytes);return [...bytes].map(v=>alphabet[v%alphabet.length]).join('')}
 function cleanRoomListener(){unsubRoom?.();unsubSignal?.();unsubRoom=unsubSignal=null;disconnectGuard?.cancel?.().catch(()=>{});disconnectGuard=null;}
 async function armPresence(){if(!db||!user||!roomCode)return;const p=ref(db,`${roomPath()}/presence/${user.uid}`);disconnectGuard=onDisconnect(p);await disconnectGuard.set(false);await set(p,true)}
 async function receiveSignal(snap){const value=snap.val();try{if(!value||!room||value.sender!==otherId())return;const {kind,payload}=value;
-if(kind==='request'&&role===1){if(!mediaStream){setMessage('rtcmsg','J2 solicitó conectarse. Inicia la transmisión del emulador.');return;}await createOffer();}
-else if(kind==='offer'&&role===2){await createGuestAnswer(payload)}
-else if(kind==='answer'&&role===1&&pc){await pc.setRemoteDescription({type:'answer',sdp:payload});remoteDescriptionSet=true;await flushIce();}
+if(kind==='request'&&role===1){
+  if(!mediaStream){setMessage('rtcmsg','J2 solicitó conectarse. Inicia la transmisión del juego.');return;}
+  if(pc?.signalingState==='have-local-offer'&&pc.localDescription?.sdp){await sendSignal('offer',pc.localDescription.sdp)}
+  else if(!offerBusy&&(!pc||pc.connectionState==='failed'||pc.connectionState==='closed')){await createOffer()}
+}
+else if(kind==='offer'&&role===2){
+  if(!pc?.remoteDescription||pc.connectionState==='failed')await createGuestAnswer(payload);
+}
+else if(kind==='answer'&&role===1&&pc&&pc.signalingState==='have-local-offer'){await pc.setRemoteDescription({type:'answer',sdp:payload});remoteDescriptionSet=true;await flushIce();}
 else if(kind==='candidate'){let data;try{data=JSON.parse(payload)}catch{return}if(pc&&remoteDescriptionSet){await pc.addIceCandidate(data)}else pendingIce.push(data)}
 }catch(e){setMessage('rtcmsg','Señal P2P falló: '+shortError(e),true)}finally{if(db&&roomCode){try{await remove(snap.ref)}catch(_){}}}}
 function attachRoom(code,newRole,initialRoom=null){cleanRoomListener();roomCode=code;role=newRole;room=initialRoom;
@@ -56,21 +64,34 @@ unsubSignal=onChildAdded(ref(db,`signals/${code}/${myId()}`),snap=>{void receive
 void armPresence().catch(e=>setMessage('roommsg','No se pudo registrar presencia: '+shortError(e),true));refresh();}
 async function createRoom(){if(!db||!user||roomCode)return;const name=personName();for(let attempt=0;attempt<5;attempt++){const code=randomCode();const value={schema:'fm2-pvp-lab-v1',code,ownerUid:myId(),guestUid:'',hostName:name,guestName:'',ready1:false,ready2:false,createdAt:Date.now(),phase:'waiting'};
 try{await set(ref(db,`rooms/${code}`),value);attachRoom(code,1,value);setMessage('roommsg','Sala creada: '+code);return}catch(e){if(attempt===4){setMessage('roommsg','No se pudo crear la sala: '+shortError(e),true);return}}}}
-async function joinRoom(){if(joinBusy)return;joinBusy=true;try{if(!db||!user||roomCode)return;const code=$('code').value.trim().toUpperCase();if(!/^[A-Z2-9]{8}$/.test(code))throw Error('Introduce un código válido de 8 caracteres.');const roomRef=ref(db,`rooms/${code}`);const snap=await get(roomRef);if(!snap.exists())throw Error('La sala no existe.');const data=snap.val();if(data.ownerUid===myId())throw Error('No puedes ocupar ambos mandos desde la misma cuenta.');if(data.phase!=='waiting')throw Error('Sala cerrada o en juego.');const claim=await runTransaction(ref(db,`rooms/${code}/guestUid`),v=>v===''?myId():undefined,{applyLocally:false});if(!claim.committed)throw Error('Otro jugador ocupó J2.');try{await update(roomRef,{guestName:personName(),ready2:false});}catch(err){await set(ref(db,`rooms/${code}/guestUid`),'').catch(()=>{});throw err}attachRoom(code,2,{...data,guestUid:myId(),guestName:personName()});setMessage('roommsg','Unido como J2 a '+code);}catch(e){setMessage('roommsg',shortError(e),true)}finally{joinBusy=false}}
+async function joinRoom(){if(joinBusy)return;joinBusy=true;try{if(!db||!user||roomCode)return;const code=$('code').value.trim().toUpperCase();if(!/^[A-Z2-9]{8}$/.test(code))throw Error('Introduce un código válido de 8 caracteres.');const roomRef=ref(db,`rooms/${code}`);const snap=await get(roomRef);if(!snap.exists())throw Error('La sala no existe.');const data=snap.val();if(data.ownerUid===myId())throw Error('No puedes ocupar ambos mandos desde la misma cuenta.');if(data.phase!=='waiting')throw Error('Sala cerrada o en juego.');const claim=await runTransaction(ref(db,`rooms/${code}/guestUid`),v=>v===''?myId():undefined,{applyLocally:false});if(!claim.committed)throw Error('Otro jugador ocupó J2.');try{await set(ref(db,`rooms/${code}/guestName`),personName());await set(ref(db,`rooms/${code}/ready2`),false);}catch(err){await set(ref(db,`rooms/${code}/guestUid`),'').catch(()=>{});throw err}attachRoom(code,2,{...data,guestUid:myId(),guestName:personName()});setMessage('roommsg','Unido como J2 a '+code);}catch(e){setMessage('roommsg',shortError(e),true)}finally{joinBusy=false}}
 async function setReady(){if(!roomCode||!db||!room)return;const field=role===1?'ready1':'ready2';try{await set(ref(db,`${roomPath()}/${field}`),!room[field]);setMessage('roommsg','Estado actualizado.')}catch(e){setMessage('roommsg',shortError(e),true)}}
 async function leaveRoom(){if(!roomCode||!db||!user)return;const oldPath=roomPath(),oldRole=role;try{await disconnectGuard?.cancel?.();if(oldRole===1){await remove(ref(db,oldPath));}else{await set(ref(db,`${oldPath}/ready2`),false);await set(ref(db,`${oldPath}/guestName`),'');await set(ref(db,`${oldPath}/presence/${myId()}`),false);await set(ref(db,`${oldPath}/guestUid`),'');}}catch(e){setMessage('roommsg','No se pudo cerrar correctamente: '+shortError(e),true);return}await resetRoomLocal();setMessage('roommsg','Has salido de la sala.');}
 async function resetRoomLocal(){const old=role;stopPeer();cleanRoomListener();role=0;roomCode='';room=null;if(old===1&&emuBooted){setMessage('emumsg','El emulador local puede seguir abierto; no se borró tu partida.')}refresh()}
 async function sendSignal(kind,payload){if(!room||!db||!otherId())throw Error('El rival no está en la sala.');let data=typeof payload==='string'?payload:JSON.stringify(payload);if(data.length>190000)throw Error('La señal P2P supera el límite permitido.');await push(ref(db,`signals/${roomCode}/${otherId()}`),{sender:myId(),kind,payload:data,createdAt:Date.now()})}
-function stopPeer(){for(const button of buttonHeld)sendButton(button,false);buttonHeld.clear();try{channel?.close()}catch{}channel=null;try{pc?.close()}catch{}pc=null;remoteDescriptionSet=false;pendingIce=[];offerBusy=false;
+function releaseRemoteHost(){
+ if(role===1)$('emuframe').contentWindow?.postMessage({scope:'fm2-pvp',type:'release-all'},location.origin);
+}
+function stopPeer(){for(const button of buttonHeld)sendButton(button,false);buttonHeld.clear();for(const set of Object.values(heldBy))set.clear();releaseRemoteHost();try{channel?.close()}catch{}channel=null;try{pc?.close()}catch{}pc=null;remoteDescriptionSet=false;pendingIce=[];offerBusy=false;
 if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null}const video=$('remotevideo');video.srcObject=null;video.hidden=true;refresh();}
 function startPeer(){try{channel?.close()}catch{}channel=null;try{pc?.close()}catch{}pc=null;remoteDescriptionSet=false;
+// Mantener pendingIce: los candidatos pueden llegar antes que la oferta.
 pc=new RTCPeerConnection(rtcConfig);pc.onicecandidate=e=>{if(e.candidate)void sendSignal('candidate',e.candidate.toJSON()).catch(err=>setMessage('rtcmsg',shortError(err),true))};
 pc.onconnectionstatechange=()=>{setMessage('rtcmsg','WebRTC: '+pc?.connectionState);if(pc?.connectionState==='failed')setMessage('rtcmsg','Conexión P2P fallida. Podría necesitar TURN en esta red.',true)};
 pc.ontrack=e=>{if(role===2){const v=$('remotevideo');v.srcObject=e.streams[0]||new MediaStream([e.track]);v.hidden=false;void v.play().catch(()=>{});setMessage('rtcmsg','Recibiendo vídeo del anfitrión.')}};
 pc.ondatachannel=e=>{if(role===2){channel=e.channel;attachDataChannel(channel)}};
 return pc;}
-function attachDataChannel(ch){ch.onopen=()=>{setMessage('rtcmsg','Canal de controles conectado (WebRTC).');refresh()};ch.onclose=()=>setMessage('rtcmsg','Canal de controles cerrado.');ch.onerror=e=>setMessage('rtcmsg','Error de canal de controles.',true);
-if(role===1)ch.onmessage=e=>{try{const m=JSON.parse(e.data);if(m?.type!=='button'||!allowedButtons.has(m.button)||typeof m.down!=='boolean')return;const iframe=$('emuframe');iframe.contentWindow?.postMessage({scope:'fm2-pvp',type:'button',name:m.button,down:m.down},location.origin)}catch(err){console.warn('Mando remoto rechazado:',err)}}}
+function attachDataChannel(ch){
+  ch.onopen=()=>{setMessage('rtcmsg','Canal de controles conectado (WebRTC).');if(role===2){for(const name of buttonHeld)sendButton(name,true)}refresh()};
+  ch.onclose=()=>{releaseRemoteHost();setMessage('rtcmsg','Canal de controles cerrado.')};
+  ch.onerror=()=>setMessage('rtcmsg','Error en el canal del mando remoto.',true);
+  if(role===1)ch.onmessage=e=>{try{
+    const m=JSON.parse(e.data);
+    if(m?.type!=='button'||!allowedButtons.has(m.button)||typeof m.down!=='boolean')return;
+    $('emuframe').contentWindow?.postMessage({scope:'fm2-pvp',type:'button',name:m.button,down:m.down},location.origin);
+  }catch(err){console.warn('Mando remoto rechazado:',err)}};
+  if(role===2)ch.onmessage=e=>{try{const m=JSON.parse(e.data);if(m?.type==='pad-ready'){setMessage('padmsg','Mando J2 enlazado directamente a la PlayStation.');}if(m?.type==='pad-error')setMessage('padmsg',m.text,true)}catch{}};
+}
 async function flushIce(){if(!pc||!remoteDescriptionSet)return;const pending=pendingIce.splice(0);for(const c of pending){try{await pc.addIceCandidate(c)}catch(e){console.warn('ICE rechazado',e)}}}
 async function createOffer(){if(role!==1||!mediaStream||offerBusy||!room?.guestUid)return;offerBusy=true;try{const conn=startPeer();for(const track of mediaStream.getTracks())conn.addTrack(track,mediaStream);channel=conn.createDataChannel('fm2-pad',{ordered:true});attachDataChannel(channel);const offer=await conn.createOffer();await conn.setLocalDescription(offer);await sendSignal('offer',offer.sdp);setMessage('rtcmsg','Oferta de vídeo enviada a J2. Esperando respuesta...')}catch(e){setMessage('rtcmsg','No se pudo crear oferta: '+shortError(e),true)}finally{offerBusy=false;refresh()}}
 async function createGuestAnswer(sdp){if(role!==2)return;const conn=startPeer();await conn.setRemoteDescription({type:'offer',sdp});remoteDescriptionSet=true;await flushIce();const answer=await conn.createAnswer();await conn.setLocalDescription(answer);await sendSignal('answer',answer.sdp);setMessage('rtcmsg','Respuesta enviada. Estableciendo conexión...');}
@@ -78,19 +99,106 @@ async function startScreen(useCanvas){if(role!==1||!room?.ready1||!room?.ready2)
 if(!navigator.mediaDevices?.getDisplayMedia)throw Error('Tu navegador no permite compartir pestañas.');mediaStream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:25},audio:true});mediaStream.getVideoTracks()[0]?.addEventListener('ended',()=>{stopPeer();setMessage('rtcmsg','La transmisión finalizó.')});}
 setMessage('rtcmsg','Transmisión preparada. Creando enlace para J2...');refresh();await createOffer();}catch(e){setMessage('rtcmsg','Captura falló: '+shortError(e),true)}}
 async function connectGuest(){if(role!==2||!room?.ready1||!room?.ready2)return;try{await sendSignal('request','connect');setMessage('rtcmsg','Solicitando conexión al anfitrión...')}catch(e){setMessage('rtcmsg',shortError(e),true)}}
-function sendButton(button,down){if(!allowedButtons.has(button))return false;if(role!==2||!channel||channel.readyState!=='open')return false;try{channel.send(JSON.stringify({type:'button',button,down}));return true}catch(e){setMessage('padmsg',shortError(e),true);return false}}
-for(const button of document.querySelectorAll('[data-button]')){const name=button.dataset.button;const release=()=>{button.classList.remove('down');buttonHeld.delete(name);sendButton(name,false)};button.addEventListener('pointerdown',e=>{if(e.cancelable)e.preventDefault();button.setPointerCapture?.(e.pointerId);button.classList.add('down');buttonHeld.add(name);sendButton(name,true)});button.addEventListener('pointerup',release);button.addEventListener('pointercancel',release);button.addEventListener('lostpointercapture',release)}
-window.addEventListener('keydown',e=>{if(e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.ctrlKey||e.altKey||e.metaKey)return;const name=keys[e.key];if(!name||e.repeat||role!==2)return;e.preventDefault();buttonHeld.add(name);sendButton(name,true)});
-window.addEventListener('keyup',e=>{const name=keys[e.key];if(!name||role!==2||!buttonHeld.has(name))return;e.preventDefault();buttonHeld.delete(name);sendButton(name,false)});
-window.addEventListener('blur',()=>{for(const b of buttonHeld)sendButton(b,false);buttonHeld.clear()});
-window.addEventListener('message',event=>{if(event.origin!==location.origin||event.source!==$('emuframe').contentWindow||event.data?.scope!=='fm2-emulator')return;const m=event.data;setMessage('emumsg',m.text,m.type==='error');});
+function sendButton(button,down){
+  if(!allowedButtons.has(button)||role!==2||!channel||channel.readyState!=='open')return false;
+  try{channel.send(JSON.stringify({type:'button',button,down}));return true}
+  catch(e){setMessage('padmsg',shortError(e),true);return false}
+}
+function setButtonSource(name,down,source){
+  if(!allowedButtons.has(name)||role!==2)return;
+  const pressed=heldBy[source];
+  if(!pressed)return;
+  if(down)pressed.add(name);else pressed.delete(name);
+  const combined=Object.values(heldBy).some(set=>set.has(name));
+  if(combined===buttonHeld.has(name))return;
+  if(combined)buttonHeld.add(name);else buttonHeld.delete(name);
+  sendButton(name,combined);
+}
+for(const button of document.querySelectorAll('[data-button]')){
+  const name=button.dataset.button;
+  const release=()=>{button.classList.remove('down');setButtonSource(name,false,'pointer')};
+  button.addEventListener('pointerdown',e=>{
+    if(e.cancelable)e.preventDefault();
+    button.setPointerCapture?.(e.pointerId);
+    button.classList.add('down');setButtonSource(name,true,'pointer');
+  });
+  button.addEventListener('pointerup',release);
+  button.addEventListener('pointercancel',release);
+  button.addEventListener('lostpointercapture',release);
+}
+window.addEventListener('keydown',e=>{
+  if(e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.ctrlKey||e.altKey||e.metaKey)return;
+  const name=keys[e.key];if(!name||e.repeat||role!==2)return;
+  e.preventDefault();setButtonSource(name,true,'keyboard');
+});
+window.addEventListener('keyup',e=>{
+  const name=keys[e.key];if(!name||role!==2)return;
+  e.preventDefault();setButtonSource(name,false,'keyboard');
+});
+// Mando Bluetooth/USB del invitado: Gamepad API, índices estándar (Xbox/PlayStation).
+// Solo se envían CAMBIOS de botón, nunca una ráfaga de pulsaciones por frame.
+const gamepadMap={
+  0:'cross',1:'circle',2:'square',3:'triangle',4:'l1',5:'r1',6:'l2',7:'r2',
+  8:'select',9:'start',12:'up',13:'down',14:'left',15:'right'
+};
+function pollGuestGamepad(){
+  if(role===2){
+    let all=[];try{if(typeof navigator.getGamepads==='function')all=Array.from(navigator.getGamepads()||[]).filter(Boolean)}catch{}
+    const pad=all.find(g=>g.mapping==='standard')||all[0];
+    const wanted=new Set();
+    if(pad){
+      for(const [i,name] of Object.entries(gamepadMap)){
+        if(pad.buttons?.[Number(i)]?.pressed)wanted.add(name);
+      }
+      const ax=pad.axes?.[0]||0,ay=pad.axes?.[1]||0;
+      if(ax<-.55)wanted.add('left');else if(ax>.55)wanted.add('right');
+      if(ay<-.55)wanted.add('up');else if(ay>.55)wanted.add('down');
+    }
+    const label=pad?'Mando Bluetooth/USB detectado: '+pad.id.slice(0,36):'Sin mando Bluetooth · teclado disponible';
+    if(label!==guestControllerName){guestControllerName=label;if(!$('padmsg').textContent.includes('enlazado directamente'))setMessage('padmsg',label)}
+    for(const name of [...heldBy.gamepad])if(!wanted.has(name))setButtonSource(name,false,'gamepad');
+    for(const name of wanted)if(!heldBy.gamepad.has(name))setButtonSource(name,true,'gamepad');
+  }
+  requestAnimationFrame(pollGuestGamepad);
+}
+requestAnimationFrame(pollGuestGamepad);
+window.addEventListener('blur',()=>{
+  for(const name of buttonHeld)sendButton(name,false);
+  buttonHeld.clear();for(const set of Object.values(heldBy))set.clear();
+});
+window.addEventListener('message',event=>{
+  if(event.origin!==location.origin||event.source!==$('emuframe').contentWindow||event.data?.scope!=='fm2-emulator')return;
+  const m=event.data;
+  if(m.type==='frame-ready'){emuFrameReady=true;refresh()}
+  if(m.type==='ready'){emuBooted=true;emuLoading=false;refresh()}
+  if(m.type==='error'){emuLoading=false;refresh()}
+  if(m.type==='pad-ack'&&role===1&&room?.guestUid){
+    if(channel?.readyState==='open')channel.send(JSON.stringify({type:'pad-ready'}));
+    setMessage('padmsg','Mando 2 reconocido por el emulador.');
+    return;
+  }
+  if(m.type==='pad-error'&&role===1&&room?.guestUid){
+    if(channel?.readyState==='open')channel.send(JSON.stringify({type:'pad-error',text:m.text}));
+    setMessage('padmsg',m.text,true);
+    return;
+  }
+  setMessage('emumsg',m.text,m.type==='error');
+});
 $('loginform').addEventListener('submit',async e=>{e.preventDefault();try{await signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);setMessage('authmsg','Sesión iniciada correctamente.')}catch(err){setMessage('authmsg',shortError(err),true)}});
 $('register').addEventListener('click',async()=>{try{const r=await createUserWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);await updateProfile(r.user,{displayName:personName()}).catch(()=>{});setMessage('authmsg','Cuenta creada correctamente.')}catch(e){setMessage('authmsg',shortError(e),true)}});
 $('logout').addEventListener('click',async()=>{if(roomCode)await leaveRoom();await signOut(auth).catch(e=>setMessage('authmsg',shortError(e),true))});
 $('savedb').addEventListener('click',connectDatabase);$('create').addEventListener('click',createRoom);$('join').addEventListener('click',joinRoom);$('ready').addEventListener('click',setReady);$('leave').addEventListener('click',leaveRoom);
 $('copycode').addEventListener('click',()=>{void navigator.clipboard.writeText(roomCode).then(()=>setMessage('roommsg','Código copiado.')).catch(()=>setMessage('roommsg','Copia el código que aparece arriba.'))});
-$('startemu').addEventListener('click',()=>{if(role!==1)return;const file=$('romfile').files?.[0],bios=$('biosfile').files?.[0];if(!file){setMessage('emumsg','Selecciona el BIN o ZIP local de tu juego.',true);return}if(!/\.(bin|zip|chd|pbp|iso|img)$/i.test(file.name)){setMessage('emumsg','Formato no admitido para esta prueba.',true);return}if(emuBooted){setMessage('emumsg','El emulador ya está cargado. Recarga la página para cambiar de disco.',true);return}
-const frame=$('emuframe');frame.contentWindow?.postMessage({scope:'fm2-pvp',type:'boot',game:file,bios:bios||null},location.origin);emuBooted=true;refresh();setMessage('emumsg','Enviando disco local al emulador (no a Firebase).')});
+$('startemu').addEventListener('click',()=>{
+  if(role!==1||emuBooted||emuLoading||!emuFrameReady)return;
+  const frame=$('emuframe');
+  frame.contentWindow?.postMessage({scope:'fm2-pvp',type:'boot'},location.origin);
+  emuLoading=true;refresh();
+  setMessage('emumsg','Iniciando FM2 desde GitHub Pages. J1 utilizará Versus dentro del juego.');
+});
 $('capturecanvas').addEventListener('click',()=>void startScreen(true));$('capturescreen').addEventListener('click',()=>void startScreen(false));$('connectguest').addEventListener('click',connectGuest);$('disconnect').addEventListener('click',()=>{stopPeer();setMessage('rtcmsg','Conexión detenida.')});
 onAuthStateChanged(auth,next=>{if(!next&&roomCode)void resetRoomLocal();user=next;refresh();if(user&&$('nickname').value==='')$('nickname').value=(user.displayName||user.email.split('@')[0]||'Duelista').slice(0,24)});
+// No depender de un único postMessage de arranque: el iframe puede cargar antes que este módulo.
+$('emuframe').addEventListener('load',()=>{emuFrameReady=true;refresh()});
+if($('emuframe').contentDocument?.readyState==='complete')emuFrameReady=true;
 $('databaseurl').value=localStorage.getItem('fm2_online_rtdb_url')||'';if($('databaseurl').value)connectDatabase();refresh();

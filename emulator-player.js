@@ -1,25 +1,89 @@
-// Iframe con mismo origen que pvp.html. El juego NO se envía al servidor.
-// Player 2 keys are deliberately unique from the standard P1 keys.
+/* FM2 Online - PS1 anfitrión y mando remoto J2.
+   La imagen del juego se sirve desde el mismo GitHub Pages.
+   Los controles J2 se envían directamente al núcleo libretro de EmulatorJS.
+   No modifica la ROM, el motor, los mazos ni los guardados. */
 'use strict';
-let booted=false;
-const keys2={up:'i',down:'k',left:'j',right:'l',cross:'g',circle:'f',square:'t',triangle:'h',select:'u',start:'p',l1:'y',r1:'o',l2:'n',r2:'m'};
-function tellParent(type,text){window.parent.postMessage({scope:'fm2-emulator',type,text},location.origin);}
-function mappedControls(){const p1={0:{value:'x'},1:{value:'s'},2:{value:'v'},3:{value:'enter'},4:{value:'up arrow'},5:{value:'down arrow'},6:{value:'left arrow'},7:{value:'right arrow'},8:{value:'z'},9:{value:'a'},10:{value:'q'},11:{value:'e'}};const p2={0:{value:'g'},1:{value:'t'},2:{value:'u'},3:{value:'p'},4:{value:'i'},5:{value:'k'},6:{value:'j'},7:{value:'l'},8:{value:'f'},9:{value:'h'},10:{value:'y'},11:{value:'o'},12:{value:'n'},13:{value:'m'}};return {0:p1,1:p2};}
-function dispatchRemoteButton(name,pressed){const key=keys2[name];if(!key)return;const opts={key,code:'Key'+key.toUpperCase(),bubbles:true,cancelable:true,repeat:false};const e=new KeyboardEvent(pressed?'keydown':'keyup',opts);const code=key.toUpperCase().charCodeAt(0);for(const prop of ['keyCode','which']){try{Object.defineProperty(e,prop,{get:()=>code});}catch(_){}}
-// EmulatorJS uses browser keyboard listeners. Synthetic events remain experimental.
-try{const target=document.querySelector('#game canvas')||document;target.dispatchEvent(e);}catch(err){tellParent('error','No se pudo inyectar mando remoto: '+err.message);}}
-window.addEventListener('message',event=>{if(event.origin!==location.origin||event.source!==parent||!event.data||event.data.scope!=='fm2-pvp')return;const p=event.data;if(p.type==='button'){dispatchRemoteButton(p.name,p.down===true);return;}
-if(p.type!=='boot'||booted)return;
-if(!(p.game instanceof File)||p.game.size<1024){tellParent('error','Selecciona un disco local válido.');return;}
-booted=true;
-try{
-window.EJS_player='#game';window.EJS_core='psx';window.EJS_gameName='FM2 LOCAL';
-window.EJS_gameUrl=p.game;window.EJS_biosUrl=p.bios instanceof File?p.bios:undefined;
-window.EJS_pathtodata='https://cdn.emulatorjs.org/stable/data/';
-window.EJS_color='#00ffdf';window.EJS_startOnLoaded=false;
-window.EJS_defaultControls=mappedControls();
-// No external ROM URL, no netplay server service, no proprietary disc in repository.
-document.getElementById('help').remove();
-const s=document.createElement('script');s.src='https://cdn.emulatorjs.org/stable/data/loader.js';s.async=true;s.onload=()=>tellParent('loader','EmulatorJS cargado. Pulsa Play cuando esté disponible.');s.onerror=()=>tellParent('error','No se pudo descargar el núcleo desde EmulatorJS CDN.');document.head.appendChild(s);tellParent('boot','Cargando EmulatorJS con disco local ('+Math.round(p.game.size/1048576)+' MiB).');
-}catch(err){booted=false;tellParent('error',err.message);}
+const GAME_URL = new URL('./game/FM2_V124_PSX.zip', document.baseURI).href;
+const CORE_URL = 'https://cdn.emulatorjs.org/stable/data/';
+// Índices oficiales de EmulatorJS (0-13); jugador 2 = puerto 1 de libretro.
+const BUTTONS = Object.freeze({
+  cross:0, circle:1, select:2, start:3,
+  up:4, down:5, left:6, right:7,
+  triangle:8, square:9, l1:10, r1:11, l2:12, r2:13
 });
+const held = new Set();
+let booted = false;
+function tellParent(type, text) {
+  window.parent.postMessage({scope:'fm2-emulator',type,text},location.origin);
+}
+function releaseAll() {
+  const emu = window.EJS_emulator;
+  const manager = emu?.gameManager;
+  if (manager?.simulateInput) {
+    for (const name of held) {
+      try { manager.simulateInput(1, BUTTONS[name], 0); } catch(e) { console.warn('FM2 J2: release',e); }
+    }
+  }
+  held.clear();
+}
+function remoteButton(name, down) {
+  if (!Object.prototype.hasOwnProperty.call(BUTTONS, name) || typeof down !== 'boolean') return;
+  const emu = window.EJS_emulator;
+  const manager = emu?.gameManager;
+  if (!emu?.started || typeof manager?.simulateInput !== 'function') {
+    tellParent('pad-error','El emulador de J1 todavía no ha iniciado.');
+    return;
+  }
+  if (down === held.has(name)) return;
+  try {
+    // NO se generan KeyboardEvents sintéticos: estos podían ser ignorados por el núcleo.
+    manager.simulateInput(1, BUTTONS[name], down ? 1 : 0);
+    if (down) held.add(name); else held.delete(name);
+    if (down) tellParent('pad-ack','Mando J2 recibido por el núcleo de PlayStation.');
+  } catch (e) {
+    tellParent('pad-error','Error enviando J2 al núcleo: '+(e?.message||e));
+  }
+}
+function boot() {
+  if (booted) return;
+  booted = true;
+  try {
+    window.EJS_player = '#game';
+    window.EJS_core = 'psx';
+    window.EJS_gameName = 'FM2_DUELO_ONLINE';
+    window.EJS_gameUrl = GAME_URL;
+    window.EJS_pathtodata = CORE_URL;
+    window.EJS_color = '#00ffdf';
+    window.EJS_backgroundColor = '#000000';
+    window.EJS_language = 'es-ES';
+    window.EJS_disableCue = false;
+    window.EJS_startOnLoaded = true;
+    window.EJS_onGameStart = () => {
+      // RETRO_DEVICE_JOYPAD = 1. Activa explícitamente el puerto de jugador 2.
+      try { window.EJS_emulator?.gameManager?.setControllerPortDevice?.(1, 1); }
+      catch (e) { console.warn('FM2: no se pudo fijar puerto J2', e); }
+      tellParent('ready','FM2 iniciado. Entra a Versus dentro del juego.');
+    };
+    window.EJS_onExit = () => { releaseAll(); tellParent('exit','Se cerró el juego de J1.'); };
+    const helper = document.getElementById('help');
+    if (helper) helper.hidden = true;
+    const script = document.createElement('script');
+    script.src = CORE_URL + 'loader.js';
+    script.async = true;
+    script.onerror = () => { booted = false; tellParent('error','No se pudo cargar EmulatorJS desde el servidor.'); };
+    document.head.appendChild(script);
+    tellParent('boot','Cargando FM2 desde el servidor, sin seleccionar archivos.');
+  } catch (e) {
+    booted = false;
+    tellParent('error','No se pudo iniciar la PlayStation: '+(e?.message||e));
+  }
+}
+window.addEventListener('message', (event) => {
+  if (event.origin !== location.origin || event.source !== window.parent || event.data?.scope !== 'fm2-pvp') return;
+  const data = event.data;
+  if (data.type === 'button') remoteButton(data.name, data.down);
+  else if (data.type === 'release-all') releaseAll();
+  else if (data.type === 'boot') boot();
+});
+window.addEventListener('pagehide', releaseAll);
+tellParent('frame-ready','Panel del emulador listo.');
