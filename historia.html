@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07141a">
+<meta name="description" content="FM2 Online V124 - modo Historia directamente en el navegador.">
+<title>FM2 Online · Jugar Historia</title>
+<link rel="preconnect" href="https://cdn.emulatorjs.org">
+<link rel="stylesheet" href="./historia.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="./index.html">✦ FM2 <b>ONLINE</b></a>
+  <nav><a href="./index.html">Inicio</a><a href="./pvp.html">Duelo Online</a><span class="version">HISTORIA · V124</span></nav>
+</header>
+<main>
+  <div class="heading"><div><p class="eyebrow">FM2 ONLINE · HISTORIA COMPLETA</p><h1>Modo <em>Historia</em></h1><p class="lede">Juega desde esta página. No necesitas instalar ni seleccionar el archivo del juego.</p></div><div id="state" class="state" role="status" aria-live="polite"><span class="pulse"></span><span id="state-text">Conectando con el juego…</span></div></div>
+  <section class="screen-panel" aria-label="Juego FM2">
+    <div class="screen-tools"><span class="screen-label"><i></i> FM2 V124 · PLAYSTATION</span><div class="screen-actions"><button id="reload" type="button">Reiniciar</button><button class="highlight" id="fullscreen" type="button">Pantalla completa</button></div></div>
+    <div class="screen" id="screen"><div id="game"></div><div class="loading-overlay" id="loading-overlay"><div class="diamond">✦</div><strong>FM2 ONLINE</strong><span id="loading-message">Preparando descarga del juego…</span></div></div>
+  </section>
+  <p id="detail" class="detail">La primera visita puede tardar mientras se descargan y descomprimen los archivos de V124. El progreso se guarda localmente mediante el emulador.</p>
+  <p class="footnote">Aviso: los guardados del emulador todavía no se sincronizan automáticamente con Firebase. Exporta tus partidas antes de borrar los datos del navegador.</p>
+</main>
+<script src="./historia.js" defer></script>
+</body>
+</html>
