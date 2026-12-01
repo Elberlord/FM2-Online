@@ -89,7 +89,7 @@
               <div><span class="player-id">J1</span><strong id="p1name">—</strong><span id="p1ready" class="tag">Esperando</span><small id="p1presence"></small></div>
               <div><span class="player-id">J2</span><strong id="p2name">—</strong><span id="p2ready" class="tag">Esperando</span><small id="p2presence"></small></div>
             </div>
-            <p id="rolemsg" class="hint"></p>
+            <p id="rolemsg" class="hint"></p><p class="hint">Para el Versus, J1 usa la Memory Card de su cuenta y J2 la suya. Ambas se recuperan de Firebase cuando pulsas LISTO.</p>
             <div class="room-actions"><button id="ready" class="primary">Estoy listo</button><button id="leave" class="danger">Salir</button></div>
           </div>
           <p id="roommsg" class="status" role="status">Inicia sesión para crear una sala.</p>
@@ -116,14 +116,14 @@
         <section class="panel emulator-panel" id="emulator-panel" aria-labelledby="emulator-title">
           <div class="panel-heading">
             <div class="panel-title-group"><span class="step-number">03</span><div><p class="section-kicker">PLAYSTATION 1</p><h2 id="emulator-title">Pantalla de juego</h2></div></div>
-            <span class="status-marker"><span class="marker-dot"></span> PARTIDA COMPARTIDA</span>
+            <span class="status-marker"><span class="marker-dot"></span> MEMORY CARD J1 + J2</span>
           </div>
           <div class="emu" id="emuwrap">
             <iframe id="emuframe" title="Emulador FM2" src="./emulator.html?v=0.4" allow="autoplay; gamepad" loading="eager"></iframe>
           </div>
           <div class="emu-toolbar">
             <p class="hint">El anfitrión inicia FM2 desde la web. Dentro del juego selecciona <strong>Versus</strong>. El segundo jugador solo necesita conectarse a esta sala.</p>
-            <button id="startemu" class="primary start-game" disabled>▶ Iniciar FM2</button>
+            <button id="startemu" class="primary start-game" disabled>▶ Iniciar Versus con 2 partidas</button>
           </div>
           <p id="emumsg" class="status" role="status"></p>
         </section>

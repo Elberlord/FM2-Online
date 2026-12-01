@@ -13,6 +13,36 @@ const BUTTONS = Object.freeze({
 });
 const held = new Set();
 let booted = false;
+const CARD_BYTES=131072;
+let psxCard1=null,psxCard2=null,card1Inserted=false,card2Inserted=false;
+function installCardsBeforeStart(){
+  const gm=window.EJS_emulator?.gameManager;
+  if(!gm?.FS)return;
+  const fs=gm.FS;
+  // PCSX ReARMed: second card is a regular 128 KiB file, separate from slot 1.
+  fs.writeFile('/data/saves/pcsx-card2.mcd',psxCard2);
+  card2Inserted=true;
+  try{
+    const firstPath=gm.getSaveFilePath();
+    if(typeof firstPath==='string'&&firstPath.startsWith('/data/saves/')&&firstPath.endsWith('.srm')&&!firstPath.includes('..')){
+      fs.writeFile(firstPath,psxCard1);card1Inserted=true;
+    }
+  }catch(e){console.warn('FM2: ruta de tarjeta J1 todavía no inicializada',e)}
+}
+function verifyCardsOnStart(){
+  const gm=window.EJS_emulator?.gameManager;
+  if(!gm?.FS||!card2Inserted||!gm.FS.analyzePath('/data/saves/pcsx-card2.mcd').exists)throw Error('La tarjeta del segundo jugador no se montó.');
+  if(!card1Inserted){
+    const firstPath=gm.getSaveFilePath();
+    if(typeof firstPath!=='string'||!firstPath.startsWith('/data/saves/')||firstPath.includes('..'))throw Error('No se encontró la ruta de Memory Card J1.');
+    gm.FS.writeFile(firstPath,psxCard1);
+    gm.loadSaveFiles();
+    card1Inserted=true;
+  }
+  // La tarjeta J2 ya se insertó antes de iniciar el núcleo PS1.
+  tellParent('memory-ready','Memory Card 1 y 2 preparadas para Versus.');
+}
+
 function tellParent(type, text) {
   window.parent.postMessage({scope:'fm2-emulator',type,text},location.origin);
 }
@@ -44,7 +74,13 @@ function remoteButton(name, down) {
     tellParent('pad-error','Error enviando J2 al núcleo: '+(e?.message||e));
   }
 }
-function boot() {
+function boot(data) {
+  const a=data?.card1,b=data?.card2;
+  if(!(a instanceof Uint8Array)||a.length!==CARD_BYTES||!(b instanceof Uint8Array)||b.length!==CARD_BYTES){
+    tellParent('memory-error','Necesitas las dos Memory Cards completas de Firebase antes de iniciar FM2.');return;
+  }
+  psxCard1=new Uint8Array(a);psxCard2=new Uint8Array(b);
+
   if (booted) return;
   booted = true;
   try {
@@ -58,7 +94,12 @@ function boot() {
     window.EJS_language = 'es-ES';
     window.EJS_disableCue = false;
     window.EJS_startOnLoaded = true;
+    window.EJS_coreOpts = { pcsx_rearmed_memcard2: 'shared' };
+    window.EJS_ready = () => {
+      window.EJS_emulator?.on('saveDatabaseLoaded',installCardsBeforeStart);
+    };
     window.EJS_onGameStart = () => {
+      try{verifyCardsOnStart()}catch(e){tellParent('memory-error','No se pudieron cargar las dos Memory Cards: '+(e?.message||e));return;}
       // RETRO_DEVICE_JOYPAD = 1. Activa explícitamente el puerto de jugador 2.
       try { window.EJS_emulator?.gameManager?.setControllerPortDevice?.(1, 1); }
       catch (e) { console.warn('FM2: no se pudo fijar puerto J2', e); }
@@ -83,7 +124,7 @@ window.addEventListener('message', (event) => {
   const data = event.data;
   if (data.type === 'button') remoteButton(data.name, data.down);
   else if (data.type === 'release-all') releaseAll();
-  else if (data.type === 'boot') boot();
+  else if (data.type === 'boot') boot(data);
 });
 window.addEventListener('pagehide', releaseAll);
 tellParent('frame-ready','Panel del emulador listo.');

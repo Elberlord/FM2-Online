@@ -6,11 +6,12 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,updateProfile} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import {getDatabase,ref,get,set,update,remove,push,runTransaction,onValue,onChildAdded,onDisconnect} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js';
+import {getFirestore,doc,getDoc} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 const app=initializeApp({
  apiKey:'AIzaSyC6ZQkSyxKz2o79vHVKd0gRPyG0g7oDuMc',authDomain:'fm2-online.firebaseapp.com',projectId:'fm2-online',
  storageBucket:'fm2-online.firebasestorage.app',messagingSenderId:'55708824209',appId:'1:55708824209:web:ae5d7ad043ddb9dbdc4530'
 });
-const auth=getAuth(app), $=id=>document.getElementById(id);
+const auth=getAuth(app), cloudDb=getFirestore(app), $=id=>document.getElementById(id);
 const rtcConfig={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]};
 const allowedButtons=new Set(['up','down','left','right','cross','circle','square','triangle','start','select','l1','r1','l2','r2']);
 const keys={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',z:'cross',x:'circle',a:'square',s:'triangle',Enter:'start',Backspace:'select',q:'l1',e:'r1'};
@@ -19,6 +20,8 @@ let pc=null,channel=null,mediaStream=null,remoteDescriptionSet=false,pendingIce=
 let user=auth.currentUser,buttonHeld=new Set(),offerBusy=false,joinBusy=false;
 const heldBy={keyboard:new Set(),pointer:new Set(),gamepad:new Set()};
 let guestControllerName='',lastPadHint='';
+let hostCard=null,guestCard=null,readyBusy=false,bootRequested=false;
+const CARD_BYTES=131072,CARD_SIGNAL_PREFIX='FM2CARD2:';
 const setMessage=(id,message,error=false)=>{const n=$(id);n.textContent=String(message||'');n.classList.toggle('error',error)};
 const shortError=e=>{console.error('[FM2 PvP]',e);return String(e?.code==='PERMISSION_DENIED'?'Permiso denegado por reglas de Realtime Database. Revisa database.rules.json.':e?.message||e)};
 const personName=()=>($('nickname').value.trim().slice(0,24)||user?.displayName?.slice(0,24)||'Duelista');
@@ -30,7 +33,7 @@ function connectDatabase(){const url=$('databaseurl').value.trim().replace(/\/$/
 try{db=getDatabase(app,url);localStorage.setItem('fm2_online_rtdb_url',url);setMessage('dbmsg','URL guardada. Conexión disponible para iniciar una sala.');refresh();return true}catch(e){setMessage('dbmsg',shortError(e),true);return false}}
 function refresh(){const logged=!!user; $('signedout').hidden=logged;$('signedin').hidden=!logged;$('signeduser').textContent=user?.displayName||user?.email||'';
 $('roomui').hidden=!roomCode;$('create').disabled=!logged||!db||!!roomCode;$('join').disabled=!logged||!db||!!roomCode;
-$('startemu').disabled=role!==1||emuBooted||emuLoading||!emuFrameReady;$('capturecanvas').disabled=role!==1||!room?.guestUid||!room?.ready1||!room?.ready2||!emuBooted;
+$('startemu').disabled=role!==1||emuBooted||emuLoading||!emuFrameReady||!room?.guestUid||!room?.ready1||!room?.ready2||!hostCard||!guestCard;$('capturecanvas').disabled=role!==1||!room?.guestUid||!room?.ready1||!room?.ready2||!emuBooted;
 $('capturescreen').disabled=role!==1||!room?.guestUid||!room?.ready1||!room?.ready2;
 $('connectguest').disabled=role!==2||!room?.ready1||!room?.ready2;
 $('disconnect').disabled=!pc&&!mediaStream;$('ready').disabled=!room||!otherId()&&role===2;
@@ -39,12 +42,73 @@ $('roomcode').textContent=roomCode;$('p1name').textContent=room.hostName||'Anfit
 for(const [which,ready,presence] of [['p1',room.ready1,room?.presence?.[room.ownerUid]],['p2',room.ready2,room?.presence?.[room.guestUid]]]){
 $(which+'ready').textContent=ready?'LISTO':'No listo';$(which+'ready').classList.toggle('yes',!!ready);$(which+'presence').textContent=presence===true?'● Conectado':'○ Sin señal';}
 $('ready').textContent=(role===1?room.ready1:room.ready2)?'Cancelar LISTO':'Estoy listo';
-$('rolemsg').textContent=role===1?'Eres J1. Inicia FM2, entra al modo Versus y transmite el juego.':'Eres J2. Al conectar el vídeo, tu teclado o mando controla el puerto 2 de la PS1.';
+$('rolemsg').textContent=role===1?'Cada duelista prepara su Memory Card desde Firebase. Cuando aparezcan ambas y estén LISTO, inicia FM2 y entra a Versus.':'Pulsa Estoy listo para enviar tu Memory Card de Historia solo a J1. Después conecta el vídeo: tu teclado o mando controla J2.';
+}
+async function hashBytes(bytes) {
+  const digest=await crypto.subtle.digest('SHA-256',bytes);
+  return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+function base64ToBytes(base64){
+  const binary=atob(base64);
+  const bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  return bytes;
+}
+function bytesToBase64(bytes){
+  let result='';
+  for(let i=0;i<bytes.length;i+=8192)result+=String.fromCharCode(...bytes.subarray(i,i+8192));
+  return btoa(result);
+}
+async function decompressSave(bytes,encoding){
+  if(encoding==='raw+b64')return bytes;
+  if(encoding!=='gzip+b64'||typeof DecompressionStream==='undefined')throw Error('Formato de Memory Card incompatible con tu navegador.');
+  const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function loadOwnCard(){
+  const u=auth.currentUser;
+  if(!u||!room||u.uid!==myId())throw Error('Necesitas iniciar sesión con tu cuenta.');
+  let chosen=null,slot='';
+  // Primero la partida automática de Historia; si falta, las tarjetas cargadas manualmente.
+  for(const candidate of ['story','main','backup']){
+    const snap=await getDoc(doc(cloudDb,'players',u.uid,'saves',candidate));
+    if(snap.exists()){chosen=snap.data();slot=candidate;break;}
+  }
+  if(!chosen)throw Error('No hay Memory Card en tu cuenta. Guarda una partida de Historia o sube tu tarjeta en Cuenta y guardados.');
+  if(chosen.byteSize!==CARD_BYTES||typeof chosen.data!=='string')
+    throw Error('El guardado '+slot+' no contiene una Memory Card de PS1 de 128 KiB.');
+  const bytes=await decompressSave(base64ToBytes(chosen.data),chosen.encoding);
+  if(bytes.byteLength!==CARD_BYTES)throw Error('La Memory Card tiene un tamaño incorrecto.');
+  if(await hashBytes(bytes)!==chosen.sha256)throw Error('La Memory Card no superó la comprobación SHA-256.');
+  const encoded=chosen.encoding==='raw+b64'?chosen.data:bytesToBase64(bytes);
+  return {bytes,hash:chosen.sha256,data:encoded};
+}
+async function prepareGuestCard(payload){
+  if(role!==1||!room?.guestUid||!roomCode||emuBooted||emuLoading)return;
+  const parts=payload.split(':');
+  if(parts.length!==3||parts[0]!=='FM2CARD2'||!/^[a-f0-9]{64}$/.test(parts[1]))throw Error('Cabecera de Memory Card inválida.');
+  const bytes=base64ToBytes(parts[2]);
+  if(bytes.byteLength!==CARD_BYTES||await hashBytes(bytes)!==parts[1])throw Error('La tarjeta del invitado está incompleta o dañada.');
+  guestCard=bytes;
+  setMessage('emumsg','Memory Card J2 recibida de forma privada. Falta iniciar FM2 con ambas tarjetas.');
+  refresh();
 }
 function randomCode(){const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const bytes=new Uint8Array(8);crypto.getRandomValues(bytes);return [...bytes].map(v=>alphabet[v%alphabet.length]).join('')}
 function cleanRoomListener(){unsubRoom?.();unsubSignal?.();unsubRoom=unsubSignal=null;disconnectGuard?.cancel?.().catch(()=>{});disconnectGuard=null;}
 async function armPresence(){if(!db||!user||!roomCode)return;const p=ref(db,`${roomPath()}/presence/${user.uid}`);disconnectGuard=onDisconnect(p);await disconnectGuard.set(false);await set(p,true)}
-async function receiveSignal(snap){const value=snap.val();try{if(!value||!room||value.sender!==otherId())return;const {kind,payload}=value;
+async function receiveSignal(snap){const value=snap.val();try{
+if(!value||!room)return;
+const {kind,payload}=value;
+if(value.sender!==otherId()){
+  if(!(role===1&&kind==='request'&&typeof payload==='string'&&payload.startsWith(CARD_SIGNAL_PREFIX)))return;
+  const latest=(await get(ref(db,roomPath()))).val();
+  if(!latest||latest.ownerUid!==myId()||latest.guestUid!==value.sender)return;
+  room=latest;
+}
+
+if(kind==='request'&&role===1&&typeof payload==='string'&&payload.startsWith(CARD_SIGNAL_PREFIX)){
+  await prepareGuestCard(payload);return;
+}
 if(kind==='request'&&role===1){
   if(!mediaStream){setMessage('rtcmsg','J2 solicitó conectarse. Inicia la transmisión del juego.');return;}
   if(pc?.signalingState==='have-local-offer'&&pc.localDescription?.sdp){await sendSignal('offer',pc.localDescription.sdp)}
@@ -56,18 +120,46 @@ else if(kind==='offer'&&role===2){
 else if(kind==='answer'&&role===1&&pc&&pc.signalingState==='have-local-offer'){await pc.setRemoteDescription({type:'answer',sdp:payload});remoteDescriptionSet=true;await flushIce();}
 else if(kind==='candidate'){let data;try{data=JSON.parse(payload)}catch{return}if(pc&&remoteDescriptionSet){await pc.addIceCandidate(data)}else pendingIce.push(data)}
 }catch(e){setMessage('rtcmsg','Señal P2P falló: '+shortError(e),true)}finally{if(db&&roomCode){try{await remove(snap.ref)}catch(_){}}}}
-function attachRoom(code,newRole,initialRoom=null){cleanRoomListener();roomCode=code;role=newRole;room=initialRoom;
+function attachRoom(code,newRole,initialRoom=null){cleanRoomListener();hostCard=null;guestCard=null;roomCode=code;role=newRole;room=initialRoom;
 unsubRoom=onValue(ref(db,roomPath()),snap=>{const value=snap.val();if(!value){setMessage('roommsg','La sala se cerró.');void resetRoomLocal();return}const stillMember=newRole===1?value.ownerUid===myId():value.guestUid===myId();if(!stillMember){setMessage('roommsg','Tu plaza ya no pertenece a esta sesión.');void resetRoomLocal();return}
-const priorGuest=room?.guestUid||'';room=value;refresh();if(priorGuest&&priorGuest!==room.guestUid){stopPeer();setMessage('rtcmsg','El invitado salió de la sala.');}
+const priorGuest=room?.guestUid||'';room=value;refresh();if(priorGuest&&priorGuest!==room.guestUid){guestCard=null;stopPeer();setMessage('rtcmsg','El invitado salió de la sala.');}
 setMessage('roommsg',room.guestUid?'Dos jugadores en la sala. Usad LISTO para preparar el duelo.':'Sala creada. Comparte el código con J2.');},e=>setMessage('roommsg','Error al escuchar sala: '+shortError(e),true));
 unsubSignal=onChildAdded(ref(db,`signals/${code}/${myId()}`),snap=>{void receiveSignal(snap)},e=>setMessage('rtcmsg','Error en señales P2P: '+shortError(e),true));
 void armPresence().catch(e=>setMessage('roommsg','No se pudo registrar presencia: '+shortError(e),true));refresh();}
 async function createRoom(){if(!db||!user||roomCode)return;const name=personName();for(let attempt=0;attempt<5;attempt++){const code=randomCode();const value={schema:'fm2-pvp-lab-v1',code,ownerUid:myId(),guestUid:'',hostName:name,guestName:'',ready1:false,ready2:false,createdAt:Date.now(),phase:'waiting'};
 try{await set(ref(db,`rooms/${code}`),value);attachRoom(code,1,value);setMessage('roommsg','Sala creada: '+code);return}catch(e){if(attempt===4){setMessage('roommsg','No se pudo crear la sala: '+shortError(e),true);return}}}}
 async function joinRoom(){if(joinBusy)return;joinBusy=true;try{if(!db||!user||roomCode)return;const code=$('code').value.trim().toUpperCase();if(!/^[A-Z2-9]{8}$/.test(code))throw Error('Introduce un código válido de 8 caracteres.');const roomRef=ref(db,`rooms/${code}`);const snap=await get(roomRef);if(!snap.exists())throw Error('La sala no existe.');const data=snap.val();if(data.ownerUid===myId())throw Error('No puedes ocupar ambos mandos desde la misma cuenta.');if(data.phase!=='waiting')throw Error('Sala cerrada o en juego.');const claim=await runTransaction(ref(db,`rooms/${code}/guestUid`),v=>v===''?myId():undefined,{applyLocally:false});if(!claim.committed)throw Error('Otro jugador ocupó J2.');try{await set(ref(db,`rooms/${code}/guestName`),personName());await set(ref(db,`rooms/${code}/ready2`),false);}catch(err){await set(ref(db,`rooms/${code}/guestUid`),'').catch(()=>{});throw err}attachRoom(code,2,{...data,guestUid:myId(),guestName:personName()});setMessage('roommsg','Unido como J2 a '+code);}catch(e){setMessage('roommsg',shortError(e),true)}finally{joinBusy=false}}
-async function setReady(){if(!roomCode||!db||!room)return;const field=role===1?'ready1':'ready2';try{await set(ref(db,`${roomPath()}/${field}`),!room[field]);setMessage('roommsg','Estado actualizado.')}catch(e){setMessage('roommsg',shortError(e),true)}}
+async function setReady(){
+  if(!roomCode||!db||!room||readyBusy)return;
+  const codeAtStart=roomCode,roleAtStart=role;
+  const field=roleAtStart===1?'ready1':'ready2';
+  readyBusy=true;$('ready').disabled=true;
+  try{
+    if(room[field]){
+      await set(ref(db,`${roomPath()}/${field}`),false);
+      if(roleAtStart===1)hostCard=null;
+      setMessage('roommsg','Estado LISTO cancelado.');
+    }else{
+      setMessage('roommsg','Recuperando tu partida de Historia desde Firebase…');
+      const card=await loadOwnCard();
+      if(roomCode!==codeAtStart||role!==roleAtStart)throw Error('La sala cambió mientras se preparaba la tarjeta.');
+      if(roleAtStart===1){
+        hostCard=card.bytes;
+      }else{
+        // Los datos de J2 viajan cifrados por HTTPS hasta los mensajes privados de sala.
+        // La sala existente admite solicitudes de hasta 190k caracteres sin alterar reglas.
+        const signal=CARD_SIGNAL_PREFIX+card.hash+':'+card.data;
+        if(signal.length>190000)throw Error('La tarjeta supera el límite de la señal privada.');
+        await sendSignal('request',signal);
+      }
+      await set(ref(db,`${roomPath()}/${field}`),true);
+      setMessage('roommsg','Memory Card cargada desde Firebase. Ya estás LISTO.');
+    }
+  }catch(e){setMessage('roommsg','No se pudo preparar la Memory Card: '+shortError(e),true)}
+  finally{readyBusy=false;refresh()}
+}
 async function leaveRoom(){if(!roomCode||!db||!user)return;const oldPath=roomPath(),oldRole=role;try{await disconnectGuard?.cancel?.();if(oldRole===1){await remove(ref(db,oldPath));}else{await set(ref(db,`${oldPath}/ready2`),false);await set(ref(db,`${oldPath}/guestName`),'');await set(ref(db,`${oldPath}/presence/${myId()}`),false);await set(ref(db,`${oldPath}/guestUid`),'');}}catch(e){setMessage('roommsg','No se pudo cerrar correctamente: '+shortError(e),true);return}await resetRoomLocal();setMessage('roommsg','Has salido de la sala.');}
-async function resetRoomLocal(){const old=role;stopPeer();cleanRoomListener();role=0;roomCode='';room=null;if(old===1&&emuBooted){setMessage('emumsg','El emulador local puede seguir abierto; no se borró tu partida.')}refresh()}
+async function resetRoomLocal(){const old=role;stopPeer();cleanRoomListener();hostCard=null;guestCard=null;role=0;roomCode='';room=null;if(old===1&&emuBooted){setMessage('emumsg','El emulador local puede seguir abierto; no se borró tu partida.')}refresh()}
 async function sendSignal(kind,payload){if(!room||!db||!otherId())throw Error('El rival no está en la sala.');let data=typeof payload==='string'?payload:JSON.stringify(payload);if(data.length>190000)throw Error('La señal P2P supera el límite permitido.');await push(ref(db,`signals/${roomCode}/${otherId()}`),{sender:myId(),kind,payload:data,createdAt:Date.now()})}
 function releaseRemoteHost(){
  if(role===1)$('emuframe').contentWindow?.postMessage({scope:'fm2-pvp',type:'release-all'},location.origin);
@@ -171,6 +263,7 @@ window.addEventListener('message',event=>{
   const m=event.data;
   if(m.type==='frame-ready'){emuFrameReady=true;refresh()}
   if(m.type==='ready'){emuBooted=true;emuLoading=false;refresh()}
+  if(m.type==='memory-error'){emuLoading=false;setMessage('emumsg',m.text,true);refresh();return}
   if(m.type==='error'){emuLoading=false;refresh()}
   if(m.type==='pad-ack'&&role===1&&room?.guestUid){
     if(channel?.readyState==='open')channel.send(JSON.stringify({type:'pad-ready'}));
@@ -191,10 +284,14 @@ $('savedb').addEventListener('click',connectDatabase);$('create').addEventListen
 $('copycode').addEventListener('click',()=>{void navigator.clipboard.writeText(roomCode).then(()=>setMessage('roommsg','Código copiado.')).catch(()=>setMessage('roommsg','Copia el código que aparece arriba.'))});
 $('startemu').addEventListener('click',()=>{
   if(role!==1||emuBooted||emuLoading||!emuFrameReady)return;
+  if(!room?.ready1||!room?.ready2||!hostCard||!guestCard){
+    setMessage('emumsg','Antes del Versus, ambos jugadores deben estar LISTO con su Memory Card de Historia.',true);return;
+  }
   const frame=$('emuframe');
-  frame.contentWindow?.postMessage({scope:'fm2-pvp',type:'boot'},location.origin);
+  // Copias independientes, para no modificar la tarjeta original de Historia.
+  frame.contentWindow?.postMessage({scope:'fm2-pvp',type:'boot',card1:hostCard.slice(),card2:guestCard.slice()},location.origin);
   emuLoading=true;refresh();
-  setMessage('emumsg','Iniciando FM2 desde GitHub Pages. J1 utilizará Versus dentro del juego.');
+  setMessage('emumsg','Preparando PlayStation con Memory Card 1 y 2. Después selecciona Versus.');
 });
 $('capturecanvas').addEventListener('click',()=>void startScreen(true));$('capturescreen').addEventListener('click',()=>void startScreen(false));$('connectguest').addEventListener('click',connectGuest);$('disconnect').addEventListener('click',()=>{stopPeer();setMessage('rtcmsg','Conexión detenida.')});
 onAuthStateChanged(auth,next=>{if(!next&&roomCode)void resetRoomLocal();user=next;refresh();if(user&&$('nickname').value==='')$('nickname').value=(user.displayName||user.email.split('@')[0]||'Duelista').slice(0,24)});
